@@ -41,7 +41,7 @@ try {
     foreach ($how in 'fault', 'trap', 'abort') {
         $open = Crash 'open' $how
         # The test means something: as any other process, this one leaves a dump with the secret in it.
-        # A Swift fatal error is a trace exception, for which LocalDumps normally writes no dump of one — and the
+        # A Swift fatal error is a trace exception, for which LocalDumps normally writes no dump of one - and the
         # one that does appear writes the memory, so a dump that is there is checked for it, whether or not the crash is a trace one.
         if ($open.Dump) {
             $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($open.Dump))
