@@ -41,7 +41,11 @@ try {
     foreach ($how in 'fault', 'trap', 'abort') {
         $open = Crash 'open' $how
         # The test means something: as any other process, this one leaves a dump with the secret in it.
-        if (-not $open.Dump) { Fail "$how`: this machine writes no dump of a crash at all" }
+        # A Swift fatal error is not one: this crash is a trace exception, and LocalDumps writes no dump of one.
+        if ($how -eq 'trap') {
+            if ($open.Dump) { Fail "$how`: a trace crash left a dump" }
+        }
+        elseif (-not $open.Dump) { Fail "$how`: this machine writes no dump of a crash at all" }
         else {
             $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($open.Dump))
             if ($text.IndexOf('XLESS-SECRET-' + 'MARGLE', [StringComparison]::Ordinal) -lt 0) { Fail "$how`: the dump of the open process has not its memory" }

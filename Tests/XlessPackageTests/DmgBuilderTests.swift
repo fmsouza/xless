@@ -333,8 +333,8 @@ func signedButUnstapledRealDmgFailsTheStapleCheck() throws {
 }
 
 #if os(macOS)
-@Test func onAMacTheDMGIsMadeByHdiutil() throws {
-    let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("xless-hdiutil-\(UUID().uuidString)")
+@Test func onAMacTheDMGIsMadeByDiskutil() throws {
+    let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("xless-diskutil-\(UUID().uuidString)")
     defer { try? fm.removeItem(at: root) }
     let app = root.appendingPathComponent("Hello é.app"), versions = app.appendingPathComponent("Contents/Frameworks/F.framework/Versions/A")
     try fm.createDirectory(at: versions, withIntermediateDirectories: true)

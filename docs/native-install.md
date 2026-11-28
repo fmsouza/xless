@@ -137,7 +137,7 @@ XLESS_BUILD_READ=~/projects/shared-package xless run --config ~/ci/my-app.overla
 - React Native is built by `xcodebuild`. Its log is in the work copy, and the error names it.
 - Asset catalogs and storyboards are compiled by xless, as on Linux: Xcode's `actool` and `ibtool` do not work in the sandbox, so
   `XLESS_TOOLS=xcode` is refused.
-- Debug symbols, signing, packaging and uploading are as in the images. Disk images are made by macOS's `hdiutil`.
+- Debug symbols, signing, packaging and uploading are as in the images. Disk images are made by macOS's `diskutil`.
 - The work copy is `~/.cache/xless/work/<overlay name>`, the one that `--docker` uses for Tauri and Cargo apps (React Native's is in a
   volume there). Going from one to the other installs the JavaScript packages again.
 
