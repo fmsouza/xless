@@ -192,6 +192,9 @@ struct LiveCheck {
         }
         let testflight = ASCTestFlight(resources: r)
         await run.check("api", "GET /v1/apps/{id}/betaGroups") { .listed(try await testflight.groups(app: app.id), "group") }
+        if let build = builds?.builds.first {
+            await run.check("api", "GET /v1/betaGroups?filter[builds]") { .count(try await testflight.groupIDs(with: build.build.id).count, "group") }
+        }
         await run.check("api", "GET /v1/betaTesters?filter[apps]") { .listed(try await testflight.testers(app: app.id).items, "tester") }
         await run.check("api", "GET /v1/apps/{id}/betaAppLocalizations") { .listed(try await testflight.localizations(app: app.id), "localization") }
         await run.check("api", "GET /v1/apps/{id}/betaAppReviewDetail") { .listed([try await testflight.reviewDetail(app: app.id)], "review detail") }

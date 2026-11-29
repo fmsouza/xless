@@ -47,7 +47,7 @@ private func query(_ r: URLRequest, _ name: String) -> String? {
         "GET /v1/apps", "GET /v1/builds/B1/betaBuildLocalizations", "POST /v1/betaBuildLocalizations",
         "GET /v1/betaGroups", "POST /v1/betaGroups", "GET /v1/betaGroups", "POST /v1/betaGroups/G1/relationships/builds", "GET /v1/betaGroups/G1/betaTesters",
     ])
-    #expect(query(t.requests[5], "filter[builds]") == "B1" && query(t.requests[5], "filter[app]") == "APP1")
+    #expect(query(t.requests[5], "filter[builds]") == "B1" && query(t.requests[5], "filter[app]") == nil)
     // group lookup is scoped to the app; names are compared client-side (filter[name] splits on commas)
     #expect(query(t.requests[3], "filter[app]") == "APP1" && query(t.requests[3], "filter[name]") == nil && query(t.requests[3], "limit") == "200")
     // group create: internal + automatic distribution, related to the app
@@ -211,7 +211,7 @@ private let textConfig = TestFlightConfig(groups: ["Internal"], whatToTest: "hel
         ])
         let result = try await publisher(t).publish(bundleID: "a.b", buildID: "B1", buildNumber: "7", config: TestFlightConfig(groups: ["Internal"]))
         #expect(path(t.requests[4]) == "GET /v1/betaGroups")
-        #expect(query(t.requests[4], "filter[app]") == "APP1" && query(t.requests[4], "filter[builds]") == "B1")
+        #expect(query(t.requests[4], "filter[app]") == nil && query(t.requests[4], "filter[builds]") == "B1")
         #expect(result.groups.first?.testerCount == 1 && result.warnings.isEmpty)
     }
 }

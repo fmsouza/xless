@@ -93,6 +93,12 @@ private func account() -> RoutedGets {
         #expect(checks.contains(wanted), "\(wanted) not checked")
     }
     #expect(lines.contains { $0.area == "web" && $0.status == .skip })
+    // The groups of a build, as `testflight builds` reads them: Apple refuses a second relationship filter (#215).
+    #expect(checks.contains("GET /v1/betaGroups?filter[builds]"))
+    let byBuild = t.requests.compactMap { URLComponents(url: $0.url!, resolvingAgainstBaseURL: false) }
+        .filter { $0.path == "/v1/betaGroups" }.map { ($0.queryItems ?? []).map(\.name).filter { $0.hasPrefix("filter[") } }
+        .filter { $0.contains("filter[builds]") }
+    #expect(byBuild == [["filter[builds]"]])
 }
 
 @Test func fieldsXlessReadsThatNeverCameAreAWarning() async throws {
