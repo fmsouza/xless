@@ -344,11 +344,11 @@ public struct ASCTestFlight: Sendable {
         ASCQuery(filters: filters, fields: [("betaGroups", ["name"])], include: ["betaGroups"], extra: [("limit[betaGroups]", "50")])
     }
 
-    /// The app's testers (or only one group's), with their groups (`included`), sorted by email, then ID.
+    /// The app's testers (or only one group's), with their groups (`included`), sorted by email, then ID. `groupID` must
+    /// be one of the app's groups: App Store Connect allows one relationship filter here, so with a group the app is not sent.
     public func testers(app appID: String, group groupID: String? = nil) async throws -> ASCListing<ASCBetaTester> {
-        var filters = [("apps", appID)]
-        if let groupID { filters.append(("betaGroups", groupID)) }
-        var listing = try await resources.list("/v1/betaTesters", query: Self.testerQuery(filters), as: ASCBetaTester.self)
+        let filter = groupID.map { ("betaGroups", $0) } ?? ("apps", appID)
+        var listing = try await resources.list("/v1/betaTesters", query: Self.testerQuery([filter]), as: ASCBetaTester.self)
         listing.items.sort { ($0.email.lowercased(), $0.id) < ($1.email.lowercased(), $1.id) }
         return listing
     }

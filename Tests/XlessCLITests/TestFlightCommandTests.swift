@@ -98,6 +98,28 @@ private func body(_ r: URLRequest) throws -> JSONValue { try JSONDecoder().decod
     #expect(call(yes.requests[2]) == "DELETE /v1/betaGroups/G1")
 }
 
+/// App Store Connect answers 400 to /v1/betaTesters with two relationship filters ("Only one relationship filter can be
+/// applied", #213). --app is required, so these are all the forms of `testers list`: the app alone, and a group by name or ID.
+@Test(arguments: [(nil, "filter[apps]", appID), ("Beta", "filter[betaGroups]", "G1"), ("G1", "filter[betaGroups]", "G1")] as [(String?, String, String)])
+func testersListSendsOneRelationshipFilter(group text: String?, filter: String, value: String) async throws {
+    let t = FakeTransport([
+        (200, appJSON), (200, list([group("G1", "Beta")])),
+        (200, list([tester("T1", "ada@example.com", groups: ["G1"])], included: [group("G1", "Beta")])),
+    ])
+    let out = try await cli(t).testers(app: appID, group: text)
+    #expect(t.requests.map(call).last == "GET /v1/betaTesters" && t.requests.count == 3)
+    let query = URLComponents(url: t.requests[2].url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    #expect(query.filter { $0.name.hasPrefix("filter[") }.map { "\($0.name)=\($0.value ?? "")" } == ["\(filter)=\(value)"])
+    #expect(query.first { $0.name == "include" }?.value == "betaGroups")
+    #expect(out.contains("ada@example.com") && out.contains("Beta"), "\(out)")
+}
+
+@Test func testersListOfAGroupTheAppDoesNotHaveAsksForNoTesters() async throws {
+    let t = FakeTransport([(200, appJSON), (200, list([group("G1", "Beta")]))])
+    await #expect(throws: XlessError.self) { _ = try await cli(t).testers(app: appID, group: "G9") }
+    #expect(t.requests.count == 2)
+}
+
 @Test func addingTestersReportsEachOneAndSkipsMembers() async throws {
     let t = FakeTransport([
         (200, appJSON), (200, list([group("G2", "Beta", internal: false)])),

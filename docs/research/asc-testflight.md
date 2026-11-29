@@ -23,7 +23,7 @@ https://developer.apple.com/sample-code/app-store-connect/app-store-connect-open
 ## Testers, external testing and public links (`xless testflight`, `testflight.testers`, `testflight.external`)
 | Purpose | Request | Notes |
 |---|---|---|
-| An app's (or a group's) testers | `GET /v1/betaTesters?filter[apps]=<app>[&filter[betaGroups]=<group>]&include=betaGroups` | `fields[betaGroups]=name`, `limit[betaGroups]=50`. |
+| An app's (or a group's) testers | `GET /v1/betaTesters?filter[apps]=<app>&include=betaGroups`, or for a group `?filter[betaGroups]=<group>&include=betaGroups` | `fields[betaGroups]=name`, `limit[betaGroups]=50`. One relationship filter per request: both together answer `400 PARAMETER_ERROR.INVALID` ("Only one relationship filter can be applied", #213). A group belongs to one app, and xless looks it up among that app's groups first. |
 | An app's tester by address | `GET /v1/betaTesters?filter[email]=<email>&filter[apps]=<app>` | An address has one tester record per app; linking another app's answers `409 STATE_ERROR` ("Tester(s) cannot be assigned", #105). Compared again client-side without regard to case; addresses with a comma are refused (array filter). |
 | Create a tester in a group | `POST /v1/betaTesters` | `BetaTesterCreateRequest`: `email*`, `firstName`, `lastName`, relationships `betaGroups`; a lost answer or a `409` is settled by looking the address up. |
 | Add / remove testers of a group | `POST` / `DELETE /v1/betaGroups/{id}/relationships/betaTesters` | `[ {type: betaTesters, id} ]`. |
