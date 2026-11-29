@@ -4,7 +4,7 @@ import XlessCore
 import XlessMachO
 import XlessSign
 
-/// Builds, signs, notarizes and staples a macOS DMG; on a Mac with its hdiutil, on Linux without: an HFS+ volume (mkfs.hfsplus + libdmg-hfsplus's
+/// Builds, signs, notarizes and staples a macOS DMG; on a Mac with its diskutil, on Linux without: an HFS+ volume (mkfs.hfsplus + libdmg-hfsplus's
 /// `hfsplus`) compressed by `dmg`. The sequence is the one proven by the m2c Task 3 spike (docs/research/tauri-ios-contract.md,
 /// "macOS DMG — spike findings"). Every tool runs from an argv array, never a shell, so volume names with spaces or non-ASCII
 /// characters are safe.
@@ -51,12 +51,13 @@ public enum DmgBuilder {
         ]
     }
 
-    /// The same on a Mac, by its own tool. (Nothing pins its dates: two of one app differ.)
+    /// The same on a Mac, by its own tool: `diskutil image create from` (hdiutil's `create` is deprecated and errors out
+    /// on newer macOS releases). (Nothing pins its dates: two of one app differ.)
     static func macCommands(volumeName: String, work: URL, out: URL) -> [[String]] {
         let stage = stageDir(work).path
         return [
             ["ln", "-s", "/Applications", "\(stage)/Applications"],
-            ["/usr/bin/hdiutil", "create", "-quiet", "-volname", volumeName, "-srcfolder", stage, "-fs", "HFS+", "-format", "UDZO", out.path],
+            ["/usr/sbin/diskutil", "image", "create", "from", stage, out.path, "-f", "UDZO", "--volumeName", volumeName],
         ]
     }
 

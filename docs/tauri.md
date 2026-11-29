@@ -142,7 +142,7 @@ The top-level `infoPlist` and `binaryDependencies` are iOS-only: the macOS build
 
 - The one-time setup from [bootstrap.md](bootstrap.md#5c-developer-id-application-key-a-notarized-mac-app), step 5c: `xless sign bootstrap --type developer-id --out devid-key.pem` creates the Developer ID Application key and certificate. Point `XLESS_DEVID_KEY_FILE` at the key.
 - The App Store Connect API key, as for iOS (`ASC_KEY_ID`, `ASC_ISSUER_ID_FILE`, `ASC_KEY_P8_FILE`). On macOS it is used for two things only: finding the Developer ID certificate (a read-only lookup) and notarization. No distribution key is needed (`XLESS_DIST_KEY_FILE` can stay unset).
-- The xless image (from `xless setup --docker`), which also carries the tools that build the DMG (`mkfs.hfsplus`, `hfsplus` and `dmg`; there is no `hdiutil` on Linux). On a Mac, natively, `hdiutil` makes it.
+- The xless image (from `xless setup --docker`), which also carries the tools that build the DMG (`mkfs.hfsplus`, `hfsplus` and `dmg`; there is no `hdiutil` on Linux). On a Mac, natively, `diskutil` makes it.
 
 **Build numbers.** There is no App Store Connect build for a Developer ID app. With `build: dated` the build number is `<version>.<YYYYMMDDHHmm>` (UTC), taken from the clock when a run starts and recorded in the work copy; `XLESS_BUILD_NUMBER` or `--build-number` (same form) replaces it. `xless run --docker --config … --platform macos` skips the `next-build` step and never contacts App Store Connect before signing.
 
