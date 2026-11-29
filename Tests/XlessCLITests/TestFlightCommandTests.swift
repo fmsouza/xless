@@ -164,6 +164,17 @@ func testersListSendsOneRelationshipFilter(group text: String?, filter: String, 
     #expect(said.lines.contains { $0.contains("beta-review submit") })
 }
 
+/// App Store Connect refuses /v1/betaGroups with filter[app] and filter[builds] together (#215).
+@Test(arguments: [true, false])
+func buildGroupCommandsReadTheBuildsGroupsWithOneRelationshipFilter(add: Bool) async throws {
+    let has = add ? [] : [#"{"type":"betaGroups","id":"G1"}"#]
+    let t = FakeTransport([(200, build()), (200, list([group("G1", "Internal")])), (200, list(has)), (204, "")])
+    _ = try await cli(t).buildGroups(add: add, .id(buildID), app: nil, platform: nil, groups: ["Internal"], yes: true)
+    let query = URLComponents(url: t.requests[2].url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    #expect(call(t.requests[2]) == "GET /v1/betaGroups" && t.requests.count == 4)
+    #expect(query.filter { $0.name.hasPrefix("filter[") }.map { "\($0.name)=\($0.value ?? "")" } == ["filter[builds]=\(buildID)"])
+}
+
 /// As after an upload: an automatic group that refuses the add may get the build by itself.
 @Test func aBuildAnAutomaticGroupRefusesIsANoteNotAnError() async throws {
     let automatic = #"{"type":"betaGroups","id":"G1","attributes":{"name":"Internal","isInternalGroup":true,"hasAccessToAllBuilds":true}}"#

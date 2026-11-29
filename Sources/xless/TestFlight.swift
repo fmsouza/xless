@@ -203,7 +203,7 @@ struct TestFlightCLI {
             guard let g = ASCTestFlight.pick(text, from: all) else { throw ASCTestFlight.noGroup(text, app: display, among: all) }
             if !groups.contains(where: { $0.id == g.id }) { groups.append(g) }
         }
-        let current = try await testFlight.groupIDs(with: b.id, app: appID)
+        let current = try await testFlight.groupIDs(with: b.id)
         let names = { (gs: [ASCBetaGroup]) in gs.map(\.name).joined(separator: ", ") }
         if add {
             if b.build.isExpired { throw XlessError(.account, "build \(b.name) (\(b.id)) is expired: testers can no longer install it", fix: "upload a new build") }
@@ -212,7 +212,7 @@ struct TestFlightCLI {
             var added: [ASCBetaGroup] = [], automatic: [ASCBetaGroup] = []
             for g in missing {
                 do {
-                    let addition = try await testFlight.addBuild(b.id, to: g, app: appID, current: current)
+                    let addition = try await testFlight.addBuild(b.id, to: g, current: current)
                     if let note = addition.note(build: b.id, group: g.name) { say(note); automatic.append(g) }
                     if case .added = addition { added.append(g) }
                 } catch {

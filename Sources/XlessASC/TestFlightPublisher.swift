@@ -147,11 +147,11 @@ public struct TestFlightPublisher: Sendable {
         if let read = delivery.current { current = read } else {
             // Only saves a request: without it the build is added, as to a group that does not have it.
             current = try await step("reading the build's groups", done: done) {
-                do { return try await tf.groupIDs(with: buildID, app: appID) } catch is ASCError { return [] }
+                do { return try await tf.groupIDs(with: buildID) } catch is ASCError { return [] }
             }
             delivery.current = current
         }
-        let addition = try await step("adding the build to group \(name)", done: done) { try await tf.addBuild(buildID, to: group, app: appID, current: current) }
+        let addition = try await step("adding the build to group \(name)", done: done) { try await tf.addBuild(buildID, to: group, current: current) }
         if let note = addition.note(build: buildID, group: name) { notes.append(note) }
 
         let added = try await add(testers, to: group, appID: appID, users: users, notes: &notes, done: done)

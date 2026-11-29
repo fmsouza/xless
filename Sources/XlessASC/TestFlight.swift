@@ -457,9 +457,10 @@ public struct ASCTestFlight: Sendable {
 
     // MARK: Builds
 
-    /// The IDs of the app's groups that have the build.
-    public func groupIDs(with buildID: String, app appID: String) async throws -> Set<String> {
-        let items = try await resources.list("/v1/betaGroups", query: ASCQuery(filters: [("app", appID), ("builds", buildID)], fields: [("betaGroups", ["name"])]),
+    /// The IDs of the groups that have the build: all of its app's, as a build belongs to one app. The app is not sent too:
+    /// App Store Connect allows one relationship filter here.
+    public func groupIDs(with buildID: String) async throws -> Set<String> {
+        let items = try await resources.list("/v1/betaGroups", query: ASCQuery(filters: [("builds", buildID)], fields: [("betaGroups", ["name"])]),
                                              as: ASCRef.self).items
         return Set(items.map(\.id))
     }
@@ -481,14 +482,14 @@ public struct ASCTestFlight: Sendable {
     /// Adds the build to the group, unless the group has it. A group with automatic distribution may refuse an add
     /// (409, 422) of a build it has or gets by itself: that is settled by reading, else it is `.automatic`. Any other
     /// group's refusal is the error.
-    /// - Parameter current: the groups that have the build (`groupIDs(with:app:)`), read once for several groups.
-    public func addBuild(_ buildID: String, to group: ASCBetaGroup, app appID: String, current: Set<String>) async throws -> BuildAddition {
+    /// - Parameter current: the groups that have the build (`groupIDs(with:)`), read once for several groups.
+    public func addBuild(_ buildID: String, to group: ASCBetaGroup, current: Set<String>) async throws -> BuildAddition {
         if current.contains(group.id) { return .alreadyInGroup }
         do {
             try await resources.addRelationship("/v1/betaGroups/\(group.id)", "builds", [ASCRef(type: "builds", id: buildID)])
             return .added
         } catch let e as ASCError where group.attributes.hasAccessToAllBuilds == true && (e.status == 409 || e.status == 422) {
-            if let now = try? await groupIDs(with: buildID, app: appID), now.contains(group.id) { return .alreadyInGroup }
+            if let now = try? await groupIDs(with: buildID), now.contains(group.id) { return .alreadyInGroup }
             return .automatic(e)
         }
     }

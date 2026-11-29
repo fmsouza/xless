@@ -207,8 +207,10 @@ private func tester(_ json: String) throws -> ASCBetaTester {
 @Test func buildMembershipIsReadWithTheBuildFilter() async throws {
     let t = MockTransport([(200, tfList([#"{"type":"betaGroups","id":"G1"}"#])), (204, "")])
     let tf = testFlight(t)
-    #expect(try await tf.groupIDs(with: "B1", app: "APP1") == ["G1"])
-    #expect(q(t.requests[0], "filter[builds]") == "B1" && q(t.requests[0], "filter[app]") == "APP1")
+    #expect(try await tf.groupIDs(with: "B1") == ["G1"])
+    // One relationship filter: with filter[app] too, App Store Connect answers 400 (#215).
+    let sent = URLComponents(url: t.requests[0].url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    #expect(sent.filter { $0.name.hasPrefix("filter[") }.map { "\($0.name)=\($0.value ?? "")" } == ["filter[builds]=B1"])
     try await tf.removeBuild("B1", from: [try group(betaGroupJSON("G2", "Beta"))])
     #expect(call(t.requests[1]) == "DELETE /v1/builds/B1/relationships/betaGroups")
 }
@@ -219,11 +221,11 @@ private func betaGroup(_ id: String, automatic: Bool) throws -> ASCBetaGroup {
 
 @Test func aBuildIsAddedThroughTheGroupAndOnlyWhenItIsNotThere() async throws {
     let t = MockTransport([(204, "")])
-    guard case .alreadyInGroup = try await testFlight(t).addBuild("B1", to: betaGroup("G1", automatic: false), app: "APP1", current: ["G1"]) else {
+    guard case .alreadyInGroup = try await testFlight(t).addBuild("B1", to: betaGroup("G1", automatic: false), current: ["G1"]) else {
         Issue.record("expected alreadyInGroup"); return
     }
     #expect(t.requests.isEmpty)
-    let outcome = try await testFlight(t).addBuild("B1", to: betaGroup("G1", automatic: false), app: "APP1", current: ["G2"])
+    let outcome = try await testFlight(t).addBuild("B1", to: betaGroup("G1", automatic: false), current: ["G2"])
     guard case .added = outcome else { Issue.record("expected added"); return }
     #expect(outcome.note(build: "B1", group: "Beta") == nil)
     #expect(t.requests.map(call) == ["POST /v1/betaGroups/G1/relationships/builds"])
@@ -234,18 +236,18 @@ private func betaGroup(_ id: String, automatic: Bool) throws -> ASCBetaGroup {
     for status in [409, 422] {
         let refused = (status, #"{"errors":[{"status":"\#(status)","code":"STATE_ERROR","detail":"cannot add"}]}"#)
         let there = MockTransport([refused, (200, tfList([#"{"type":"betaGroups","id":"G1"}"#]))])
-        guard case .alreadyInGroup = try await testFlight(there).addBuild("B1", to: betaGroup("G1", automatic: true), app: "APP1", current: []) else {
+        guard case .alreadyInGroup = try await testFlight(there).addBuild("B1", to: betaGroup("G1", automatic: true), current: []) else {
             Issue.record("expected alreadyInGroup"); return
         }
         for answer in [(200, tfList([])), (400, "{}")] {
             let unknown = MockTransport([refused, answer])
-            let outcome = try await testFlight(unknown).addBuild("B1", to: betaGroup("G1", automatic: true), app: "APP1", current: [])
+            let outcome = try await testFlight(unknown).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
             let note = try #require(outcome.note(build: "B1", group: "Beta"))
             #expect(note.hasPrefix("warning: could not confirm that build B1 is in group Beta (adding the build to group Beta: ") && note.contains("cannot add")
                     && note.contains("automatic distribution"))
         }
         let manual = MockTransport([refused])
-        await #expect(throws: ASCError.self) { _ = try await testFlight(manual).addBuild("B1", to: betaGroup("G1", automatic: false), app: "APP1", current: []) }
+        await #expect(throws: ASCError.self) { _ = try await testFlight(manual).addBuild("B1", to: betaGroup("G1", automatic: false), current: []) }
         #expect(manual.requests.count == 1)
     }
 }
