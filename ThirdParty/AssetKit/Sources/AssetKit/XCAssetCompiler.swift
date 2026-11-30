@@ -100,6 +100,7 @@ public struct XCAssetCompiler: Sendable {
         if let appIcon = loaded.appIcon {
             let plist = try AppIconPlistEmitter.emit(appIcon)
             renditions.append(contentsOf: try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
+            renditions.append(contentsOf: ImageRenderer.appIconSizeLists(for: appIcon, files: plist.iconFiles))
 
             var looseFiles: [LooseFile] = []
             for file in plist.iconFiles {

@@ -93,4 +93,22 @@ enum ImageRenderer {
         }
         return out
     }
+
+    /// The size lists ("MultiSized Image") of an app icon: one per idiom, as actool writes them next to the icon's
+    /// bitmaps. Written only when every icon of the set is for an iPhone or an iPad and has the same size in points:
+    /// `RenditionKey` files every icon under Icon Index 1, which is actool's index for an icon set of one size only
+    /// (a single-size 1024 set, or one size at several scales), and those are the idioms it was measured for. Any
+    /// other set gets none, as before: actool numbers the sizes of a set 1, 2, 3... in increasing order, an index
+    /// the icons here do not carry. Icons are square, so the width stands for the height.
+    static func appIconSizeLists(for appIcon: LoadedAppIcon, files: [IconFile]) -> [Rendition] {
+        guard let points = files.first?.pointSize,
+              files.allSatisfy({ $0.pointSize == points && ($0.idiom == .iphone || $0.idiom == .ipad) }) else { return [] }
+        let side = UInt32(points)
+        var idioms: [Idiom] = []
+        for file in files where !idioms.contains(file.idiom) { idioms.append(file.idiom) }
+        return idioms.map { idiom in
+            Rendition(name: appIcon.name, idiom: idiom, scale: .x1, appearance: nil, gamut: nil,
+                      body: .multiSized(MultiSizedBody(sizes: [.init(width: side, height: side, index: 1)])))
+        }
+    }
 }

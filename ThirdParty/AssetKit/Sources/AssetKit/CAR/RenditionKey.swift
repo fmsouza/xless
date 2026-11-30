@@ -33,6 +33,8 @@ struct RenditionKey: Hashable, Sendable {
         case image = 181
         /// Named colors (`.colorset`), as actool 27.0 keys them (element 85).
         case color = 217
+        /// The size list of an app icon ("MultiSized Image"), as actool 27.2 keys it (element 85).
+        case multiSizedImage = 218
         /// Slot for preserved-source vector renditions (SVG). Reference
         /// `actool` output places the SVG source rendition under this part
         /// rather than `image`; bitmap variants rasterised from the SVG
@@ -65,6 +67,11 @@ struct RenditionKey: Hashable, Sendable {
         case .color:
             self.element = Element.bitmap.rawValue
             self.part = Part.color.rawValue
+            self.dimension2 = 0
+        case .multiSized:
+            // Keyed like the icons it lists (scale 1, their idiom), with no Icon Index of its own.
+            self.element = Element.bitmap.rawValue
+            self.part = Part.multiSizedImage.rawValue
             self.dimension2 = 0
         case .preservedSource(let body):
             self.element = Element.bitmap.rawValue

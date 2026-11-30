@@ -5,6 +5,7 @@ struct Rendition: Sendable {
         case bitmap(BitmapBody)
         case color(ColorBody)
         case preservedSource(PreservedSourceBody)
+        case multiSized(MultiSizedBody)
     }
 
     var name: String
@@ -85,4 +86,18 @@ struct PreservedSourceBody: Sendable {
     /// CSI header's 128-char name field; actool uses the filename here, not
     /// the asset name.
     var renditionName: String
+}
+
+/// The size list of an app icon (`assetutil`: "MultiSized Image"): for one idiom, the sizes the icon exists in and,
+/// for each, the Icon Index (the Dimension2 key attribute) of the `Icon Image` renditions that hold it. actool writes
+/// one per idiom next to the icon's bitmaps; it has no pixels of its own.
+struct MultiSizedBody: Sendable, Equatable {
+    struct Size: Sendable, Equatable {
+        /// In points, fractions dropped (actool lists an 83.5 point icon as 83x83).
+        var width: UInt32
+        var height: UInt32
+        var index: UInt32
+    }
+
+    var sizes: [Size]
 }

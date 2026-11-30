@@ -35,6 +35,8 @@ enum CSIHeader {
         /// pixelFormat selects the decoder, not the layout).
         case bitmapIcon = 12
         case namedColor = 1009
+        /// The size list of an app icon ("MultiSized Image"), actool 27.2.
+        case multiSizedImage = 1010
         /// Used by preserved-source SVG renditions in CoreUI 970. JPG keeps
         /// `bitmapIcon` because JPEG sits inside CoreUI's bitmap-asset
         /// category; SVG promotes to its own layout because vector

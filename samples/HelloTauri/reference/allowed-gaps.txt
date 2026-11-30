@@ -10,8 +10,9 @@ file:PrivacyInfo.xcprivacy
 
 
 # Assets.car (compared on a Mac host only, `xless tauri compare --assets-only`): Tauri's AppIcon set is multi-size, which
-# Xcode compiles to one Icon Image per size plus MultiSized Image renditions; xless compiles every iOS app icon set in
-# Xcode's single-size form (its 1024 image, one Icon Image per idiom at scale 1) and writes no MultiSized Image. The
+# Xcode compiles to one Icon Image per size plus MultiSized Image renditions that list those sizes; xless compiles every
+# iOS app icon set in Xcode's single-size form (its 1024 image: per idiom one Icon Image at scale 1 and one MultiSized
+# Image listing that size), so the phone and pad lists differ from the reference's and the marketing one is absent. The
 # app has no other asset, so these keys are all app-icon ones.
 car:Assets.car:AppIcon/marketing/1/-/Icon Image
 car:Assets.car:AppIcon/marketing/1/-/MultiSized Image

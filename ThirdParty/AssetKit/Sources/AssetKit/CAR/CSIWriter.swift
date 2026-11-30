@@ -140,6 +140,43 @@ enum CSIWriter {
         return header + tvl + payload
     }
 
+    /// The size list of an app icon, as actool 27.2 writes it (measured on a single-size icon set, a per-size one and
+    /// one size at two scales): the header of a named color (flags, dimensions, scale, pixel format and colour space
+    /// 0; TVL `1004 = (0, 0)` and `1006 = 1`; bitmap count 1) with layout 1010 and the asset's name; body `MSIS` (an
+    /// LE multi-char constant, file bytes S,I,S,M), version 1, the number of sizes, then for each its width and
+    /// height in points and its Icon Index, all u32. The body does not say the idiom: `assetutil` takes the
+    /// "idiom:" of its `Sizes` lines from the key. Whether the index is one u32 or an u16 and an u16 that was always
+    /// 0 is not known.
+    static func multiSized(name: String, body: MultiSizedBody) -> Data {
+        var w = ByteWriter()
+        w.writeLE(multiSizedTag)
+        w.writeLE(UInt32(1))                    // version
+        w.writeLE(UInt32(body.sizes.count))
+        for size in body.sizes {
+            w.writeLE(size.width)
+            w.writeLE(size.height)
+            w.writeLE(size.index)
+        }
+        let tvl = CSITVL.encode([.sliceScale(0), .bitmapFlag])
+        let header = CSIHeader.encode(
+            renditionFlags: 0,
+            width: 0,
+            height: 0,
+            scaleFactor: 0,
+            pixelFormat: 0,
+            colorSpace: 0,
+            layout: .multiSizedImage,
+            name: name,
+            tvlLength: UInt32(tvl.count),
+            bitmapCount: 1,
+            renditionLength: UInt32(w.data.count)
+        )
+        return header + tvl + w.data
+    }
+
+    /// 'MSIS' as an LE multi-char constant. Produces file bytes S,I,S,M.
+    static let multiSizedTag: UInt32 = 0x4D534953
+
     /// 'COLR' as an LE multi-char constant. Produces file bytes R,L,O,C.
     static let colorTag: UInt32 = 0x434F4C52
 

@@ -43,12 +43,27 @@ A copy of [xtool-org/AssetKit](https://github.com/xtool-org/AssetKit), the `Asse
    reports them as `CoreUIVersion`, `StorageVersion`, `MainVersion`, `AssetStorageVersion` and `Authoring Tool`. The
    default, `CARHeaderValues.default`, is upstream's values, so AssetKit's own callers are unchanged; xless passes the
    values of the image's Xcode's actool (`XcodeToolsProfile`). AssetKit stays free of xless code.
+6. **App icon size lists** (`Rendition/Rendition.swift`, `Rendition/ImageRenderer.swift`, `XCAssetCompiler.swift`,
+   `CAR/CSIWriter.swift`, `CSIHeader.swift`, `RenditionKey.swift`, `CARWriter.swift`, `CARLayout.swift`). An iPhone and
+   iPad app icon whose images all have one size in points (a single-size 1024 set, or one size at several scales) gets a
+   `MultiSized Image` rendition per idiom next to its `Icon Image` renditions, as actool 27.2 writes it: key element 85,
+   part 218, scale 1, the idiom, Dimension2 0; CSI header all zero but layout 1010, the asset's name, TVL
+   `1004 = (0, 0)` and `1006 = 1`, bitmap count 1; body `MSIS` as an LE constant (file bytes `SISM`), version 1, the
+   number of sizes, then width, height (points) and Icon Index of each, u32. The size list is part of the icon's
+   asset: same FACETKEYS entry, and its key counts in the BITMAPKEYS descriptor (Dimension2 mask 3). Upstream wrote
+   none: CoreUI's icon lookup (`-[CUICatalog iconImageWithName:…desiredSize:]`) then finds no icon, and App Store
+   Connect showed its placeholder for the app's icon (docs/research/parity-known-gaps.md, gap 1; whether the patch
+   fixes that is not confirmed by an upload yet). A set of several sizes or with another idiom still gets none: actool
+   gives each size its own Icon Index, AssetKit files every icon under index 1.
 
 Tests: `BOMWriterTests` (free list), `BitmapKeysTests` (descriptors), `AssetutilParseTests` "assetutil validates and
-thins the compiled Assets.car" (macOS: `assetutil --validate-file` and thinning), and `ActoolParityTests` (opacity
+thins the compiled Assets.car" (macOS: `assetutil --validate-file` and thinning), `MultiSizedImageTests` (patch 6: the
+record, its key and the car of a single-size icon, from actool 27.2's values; macOS: `assetutil` lists, validates and thins
+it), and `ActoolParityTests` (opacity
 and colors against `Fixtures/Parity.expected.<build>.json`, once per recorded Xcode build (27A266a, 27A9275, 27B52, 17C52, 17A400, 17B55, 17B100, 17C529, 17E192, 17E202, 17F42, 17F113): what
 `assetutil --info` reports for that actool's car of the neutral `Fixtures/Parity.xcassets`, recorded by
 `scripts/assetkit-golden.sh`; macOS also compares AssetKit's car field by field; the header test checks patch 5, with
-`assetutil` on macOS). Known gaps against actool: no MultiSized Image rendition for app icons, grayscale PNGs stored as
+`assetutil` on macOS). Known gaps against actool: no MultiSized Image rendition for an app icon set of several sizes, nor
+for the zoomed display (subtype 1792), grayscale PNGs stored as
 ARGB in sRGB (actool: 8-bit gray in "gray gamma 22"; same pixels), images stored LZFSE instead of deepmap2, no
 display-gamut key attribute for colors (docs/research/parity-known-gaps.md).
