@@ -285,15 +285,19 @@ reports its own errors as `[config]`, exit 10.
 
 ## Known gaps
 
-- One `Assets.car` difference from Xcode output that matters (no MultiSized Image rendition for the app icon) comes
-  from AssetKit; transparent images and colorsets now match actool's (`Opaque`, colour space, scale). See
+- App Store Connect and TestFlight show a grey grid placeholder instead of the icon of an iOS app whose `Assets.car`
+  has no MultiSized Image rendition for the app icon, which xless did not write (seen with 0.13.0): Apple read the
+  icon from `Assets.car`, but the masked icon it displays was its own placeholder. The `assets` stage now writes the
+  renditions as actool does, and Apple's tools on a Mac read them as actool's; no build with them has been uploaded
+  yet, so the fix is not confirmed ([#181](https://github.com/fmsouza/xless/issues/181)). Transparent images and
+  colorsets match actool's too (`Opaque`, colour space, scale). See
   [research/parity-known-gaps.md](research/parity-known-gaps.md).
 - Single-size app icon sets with dark or tinted variants are not handled. xless falls back to AssetKit's output, and
   the resulting `CFBundleIcons` may be malformed (not verified against App Store Connect). Use a plain single 1024px
   icon.
-- App Store Connect took the builds of a small `xless.yml` app with the first of these gaps for TestFlight
-  ([acceptance-m7.md](acceptance-m7.md#record)). With the second it was not tried, and App Review has seen neither
-  ([#181](https://github.com/fmsouza/xless/issues/181)).
+- App Store Connect took the builds of a small `xless.yml` app without the MultiSized Image renditions for TestFlight
+  ([acceptance-m7.md](acceptance-m7.md#record)). With dark or tinted variants it was not tried, and App Review has
+  seen neither ([#181](https://github.com/fmsouza/xless/issues/181)).
 - Apple documents a per-team limit only for Developer ID Application certificates (five), which `sign bootstrap` and
   `xless certs create` check; for other types App Store Connect refuses one too many itself
   ([bootstrap.md](bootstrap.md#how-sign-bootstrap-behaves)).

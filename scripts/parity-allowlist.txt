@@ -9,6 +9,4 @@ macos:file:Contents/Resources/AppIcon.icns  # same reason as macos:CFBundleIconF
 
 # Assets.car renditions (iOS): ios:car:<car>:<Name>/<Idiom>/<Scale>/<Appearance>/<AssetType>, the `car:` keys of
 # `xless tauri compare --assets-only` (a rendition whose rendering fields differ, or that is on one side only).
-# Accepted for milestone 1; see docs/research/parity-known-gaps.md.
-ios:car:Assets.car:AppIcon/phone/1/-/MultiSized Image   # actool's MultiSized Image rendition for the phone icon; AssetKit cannot write MultiSized Image renditions (xless ships Xcode-named loose 60x60@2x PNGs as the fallback) — AssetKit gap; revisit if App Store Connect rejects (ITMS-90562/icon issues)
-ios:car:Assets.car:AppIcon/pad/1/-/MultiSized Image     # actool's MultiSized Image rendition for the pad icon; AssetKit cannot write MultiSized Image renditions (xless ships Xcode-named loose 76x76@2x~ipad PNGs as the fallback) — AssetKit gap; revisit if App Store Connect rejects (ITMS-90562/icon issues)
+# None at present: the app icon's MultiSized Image renditions are written since 2026-11-30 (docs/research/parity-known-gaps.md).

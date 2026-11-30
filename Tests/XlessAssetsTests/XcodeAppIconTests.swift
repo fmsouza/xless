@@ -199,3 +199,74 @@ private func iosIconRun(catalog cat: URL) async throws -> URL {
     #expect(images.map { $0["idiom"] as? String } == ["iphone", "ipad"])
     #expect(images.allSatisfy { $0["filename"] as? String == "AppIcon-ios-marketing-1024x1024@1x.png" && $0["size"] as? String == "1024x1024" })
 }
+
+// MARK: - MultiSized Image renditions
+
+/// actool writes, next to the `Icon Image` renditions of an app icon, one `MultiSized Image` rendition per idiom: the
+/// list of the icon's sizes in points, with the Icon Index of the `Icon Image` that holds each. Without it App Store
+/// Connect showed its placeholder for the app's icon (docs/research/parity-known-gaps.md, gap 1). The values are those
+/// of actool 27.2's car of a single-size icon set.
+@Test func iosSingleSizeIconCarListsItsSizePerIdiom() async throws {
+    let app = try await iosIconRun(catalog: singleSizeCatalog(icon: solidPNG(64, r: 1, g: 2, b: 3)))
+    let car = try CARFile(Data(contentsOf: app.appendingPathComponent("Assets.car")))
+    let renditions = try car.tree("RENDITIONS").map { (key: le16s(car.block($0.key)), csi: $0.value) }
+    // KEYFORMAT order: appearance, localization, scale, idiom, subtype, dimension2, identifier, element, part.
+    #expect(renditions.map { [$0.key[2], $0.key[3], $0.key[5], $0.key[7], $0.key[8]] } == [
+        [1, 1, 0, 85, 218], [1, 1, 1, 85, 220],     // phone: the size list, then the icon it points to (Icon Index 1)
+        [1, 2, 0, 85, 218], [1, 2, 1, 85, 220],     // pad
+    ])
+    #expect(Set(renditions.map { $0.key[6] }).count == 1, "one asset name")
+    for list in renditions where list.key[8] == 218 {
+        #expect(list.csi.count == 236)
+        #expect(le16s(list.csi.subdata(in: 36..<38)) == [1010], "CSI layout")
+        #expect(list.csi.subdata(in: 40..<47) == Data("AppIcon".utf8))
+        // 'MSIS', version 1, one size: 1024 x 1024 points, Icon Index 1.
+        #expect(le32s(list.csi.subdata(in: 212..<236)) == [0x4D53_4953, 1, 1, 1024, 1024, 1])
+    }
+}
+
+#if os(macOS)
+private func xcrun(_ args: [String]) throws -> (status: Int32, output: Data) {
+    let p = Process(), pipe = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    p.arguments = args
+    p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+    try p.run()
+    let out = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return (p.terminationStatus, out)
+}
+
+/// A full Xcode is selected (the Command Line Tools have assetutil but no actool).
+private let hasActool = (try? xcrun(["--find", "actool"]).status == 0) ?? false
+
+/// What `assetutil --info` says of each rendition of `car`, reduced to the fields that say which icon it is.
+private func iconRows(_ car: URL) throws -> [String] {
+    let info = try xcrun(["assetutil", "--info", car.path])
+    let rows = try #require(try JSONSerialization.jsonObject(with: info.output) as? [[String: Any]]).dropFirst()
+    return rows.map { r in
+        ["AssetType", "Name", "Idiom", "Scale", "Icon Index", "PixelWidth", "PixelHeight", "Opaque"].map { "\($0)=\(r[$0] ?? "-")" }.joined(separator: "|")
+            + "|Sizes=\((r["Sizes"] as? [String])?.joined(separator: ",") ?? "-")"
+    }.sorted()
+}
+
+/// The same single-size icon set through xless's compiler and through this Mac's actool: `assetutil` must list the
+/// same renditions, the two `MultiSized Image` ones included (AssetType, Name, Idiom, Scale, Sizes).
+@Test(.enabled(if: hasActool)) func iosSingleSizeIconRenditionsMatchActool() async throws {
+    let catalog = try singleSizeCatalog(icon: solidPNG(1024, r: 10, g: 120, b: 200))
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("actool-\(UUID())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: catalog) }
+    let actool = try xcrun(["actool", catalog.path, "--compile", dir.path, "--platform", "iphoneos", "--minimum-deployment-target", "17.0",
+                            "--target-device", "iphone", "--target-device", "ipad", "--app-icon", "AppIcon",
+                            "--output-partial-info-plist", dir.appendingPathComponent("partial.plist").path,
+                            "--output-format", "human-readable-text", "--errors", "--warnings"])
+    try #require(actool.status == 0, "actool: \(String(decoding: actool.output, as: UTF8.self))")
+    let theirs = try iconRows(dir.appendingPathComponent("Assets.car"))
+    #expect(theirs.count == 4)
+    #expect(theirs.filter { $0.hasPrefix("AssetType=MultiSized Image|Name=AppIcon|") }.count == 2)
+
+    let ours = try iconRows(try await iosIconRun(catalog: catalog).appendingPathComponent("Assets.car"))
+    #expect(ours == theirs)
+}
+#endif

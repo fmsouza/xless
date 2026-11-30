@@ -7,9 +7,9 @@
 # On a Mac host, the asset catalogs are compared too: the built and finalized apps' .car files are copied out of the
 # volume and `xless tauri compare --assets-only` (host build) reads them and the reference's recorded catalogs with
 # `xcrun assetutil --info`: per rendition Name, Idiom, Scale, Appearance, Opaque, Encoding, Colorspace, pixel size,
-# bits per component, color components (not compression, sizes or digests). The one known AssetKit gap (no MultiSized
-# Image rendition for the app icon, docs/research/parity-known-gaps.md) is in samples/HelloRN/reference/allowed-gaps.txt,
-# which lists `car:` keys only. The pod's catalog has a transparent image and a colorset, so opacity and colors are
+# bits per component, color components (not compression, sizes or digests). Known gaps would be in
+# samples/HelloRN/reference/allowed-gaps.txt, which lists `car:` keys only and has none at present
+# (docs/research/parity-known-gaps.md). The pod's catalog has a transparent image and a colorset, so opacity and colors are
 # covered. Elsewhere this step is skipped (no assetutil).
 #   make test-rn-linux
 #   scripts/test-rn-linux.sh [--keep]
