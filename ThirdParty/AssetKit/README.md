@@ -51,10 +51,11 @@ A copy of [xtool-org/AssetKit](https://github.com/xtool-org/AssetKit), the `Asse
    `1004 = (0, 0)` and `1006 = 1`, bitmap count 1; body `MSIS` as an LE constant (file bytes `SISM`), version 1, the
    number of sizes, then width, height (points) and Icon Index of each, u32. The size list is part of the icon's
    asset: same FACETKEYS entry, and its key counts in the BITMAPKEYS descriptor (Dimension2 mask 3). Upstream wrote
-   none: CoreUI's icon lookup (`-[CUICatalog iconImageWithName:…desiredSize:]`) then finds no icon, and App Store
-   Connect showed its placeholder for the app's icon (docs/research/parity-known-gaps.md, gap 1; whether the patch
-   fixes that is not confirmed by an upload yet). A set of several sizes or with another idiom still gets none: actool
-   gives each size its own Icon Index, AssetKit files every icon under index 1.
+   none: CoreUI's icon lookup (`-[CUICatalog iconImageWithName:…desiredSize:]`) then finds no icon. This is parity
+   with actool, and not what App Store Connect's icon display depends on: its icon records for a build are the same
+   with and without the renditions, and the same as for an Xcode build (docs/research/parity-known-gaps.md, gap 1).
+   A set of several sizes or with another idiom still gets none: actool gives each size its own Icon Index, AssetKit
+   files every icon under index 1.
 
 Tests: `BOMWriterTests` (free list), `BitmapKeysTests` (descriptors), `AssetutilParseTests` "assetutil validates and
 thins the compiled Assets.car" (macOS: `assetutil --validate-file` and thinning), `MultiSizedImageTests` (patch 6: the

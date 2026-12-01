@@ -226,6 +226,7 @@ most after an unclear answer), and one that could not be found again (a certific
 | 90189, 90062, "bundle version must be higher", "Redundant Binary" | This build number was already uploaded, or is not higher than an earlier upload of this version (from any machine). Use a higher one (`--build-number` / `XLESS_BUILD_NUMBER`, see [build numbers](signing-and-testflight.md#build-numbers)) or bump `version`. |
 | 90717 | An app icon has an alpha channel. Re-export it without transparency. |
 | 90022, 90023, 90713, 90704 | App icon problem. See [known gaps](research/parity-known-gaps.md). |
+| App Store Connect shows a grey grid placeholder instead of the app's icon | The App Store version being prepared has no build attached; the icon shows once it has one. A build attaches only to a version of its own version string: `xless release create <version>` gives the version being prepared the build's version string, and `xless release attach <version>+<build>` attaches the build ([release.md](release.md)). The build is not broken: for a single-size PNG icon, `GET /v1/builds/{id}/icons` returns Apple's `Placeholder.mill` as the `masked: true` icon and the build's `iconAssetToken` is 152 x 152 for an Xcode build too ([what was measured](research/parity-known-gaps.md#not-the-cause-of-the-placeholder-icon)). |
 | 90135 | A binary carries a secure timestamp. App Store signing must use no timestamp server. This is an xless bug if you see it. |
 | 90562 | `Assets.car` is invalid. Retry without `assets:` to isolate it, and report it as an xless bug (AssetKit is vendored in `ThirdParty/AssetKit`). A maintainer can check the file with `xcrun assetutil --validate-file Assets.car` on a Mac (`make parity` does this). See [known gaps](research/parity-known-gaps.md). |
 | 90534, 90111, "Invalid Toolchain" | App Store Connect rejected the toolchain metadata. Report it with `xless inspect` output; a maintainer compares it with an Xcode build using `make parity`. |
@@ -285,19 +286,17 @@ reports its own errors as `[config]`, exit 10.
 
 ## Known gaps
 
-- App Store Connect and TestFlight show a grey grid placeholder instead of the icon of an iOS app whose `Assets.car`
-  has no MultiSized Image rendition for the app icon, which xless did not write (seen with 0.13.0): Apple read the
-  icon from `Assets.car`, but the masked icon it displays was its own placeholder. The `assets` stage now writes the
-  renditions as actool does, and Apple's tools on a Mac read them as actool's; no build with them has been uploaded
-  yet, so the fix is not confirmed ([#181](https://github.com/fmsouza/xless/issues/181)). Transparent images and
-  colorsets match actool's too (`Opaque`, colour space, scale). See
-  [research/parity-known-gaps.md](research/parity-known-gaps.md).
+- `Assets.car` matches actool's for a single-size app icon since xless 0.13.2, which writes its MultiSized Image
+  renditions; transparent images and colorsets match too (`Opaque`, colour space, scale). What still differs is in
+  [research/parity-known-gaps.md](research/parity-known-gaps.md). None of it is why App Store Connect shows a
+  placeholder icon: see [App Store Connect](#app-store-connect).
 - Single-size app icon sets with dark or tinted variants are not handled. xless falls back to AssetKit's output, and
   the resulting `CFBundleIcons` may be malformed (not verified against App Store Connect). Use a plain single 1024px
   icon.
 - App Store Connect took the builds of a small `xless.yml` app without the MultiSized Image renditions for TestFlight
-  ([acceptance-m7.md](acceptance-m7.md#record)). With dark or tinted variants it was not tried, and App Review has
-  seen neither ([#181](https://github.com/fmsouza/xless/issues/181)).
+  ([acceptance-m7.md](acceptance-m7.md#record)), and a build with them (xless 0.13.2, 2026-11-30, as reported from a
+  real account). With dark or tinted variants it was not tried, and App Review has seen neither
+  ([#181](https://github.com/fmsouza/xless/issues/181)).
 - Apple documents a per-team limit only for Developer ID Application certificates (five), which `sign bootstrap` and
   `xless certs create` check; for other types App Store Connect refuses one too many itself
   ([bootstrap.md](bootstrap.md#how-sign-bootstrap-behaves)).

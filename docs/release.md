@@ -22,6 +22,9 @@ xless release publish                         # once approved, when you choose
 - **The build** is the one `--build 1.1+42` names (`xless run` prints the command), else the one attached to the version
   (`xless release attach`), else the one uploaded last from this project, if App Store Connect says that it is the version's
   newest valid build; it is named before anything is sent.
+- **The icon in App Store Connect** is a grey grid placeholder until the version being prepared has a build attached.
+  A build attaches only to a version of its own version string: `xless release create 1.1`, then
+  `xless release attach 1.1+42` ([troubleshooting.md](troubleshooting.md#app-store-connect)).
 - **When it goes out.** `--release auto` releases on approval, a date (`2026-12-01`) not before then, and `--phased` spreads an
   update over seven days (`xless release phased pause|resume|complete`).
 - **Rejected?** App Review's reasons are not in the API: Apple emails them.
