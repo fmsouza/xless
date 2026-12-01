@@ -8,27 +8,17 @@ differences below came from AssetKit (vendored and patched in `ThirdParty/AssetK
 `versions.env`), the third-party CAR writer, and not from xless. For HelloShip's catalog (a single-size app icon and
 a colorset) no rendition differs any more, and the allow-list has no `ios:car:` entry.
 
-## 1. Fixed (2026-11-30, not yet confirmed by an upload): MultiSized Image renditions for the app icon
+## 1. Fixed (2026-11-30): MultiSized Image renditions for the app icon
 actool writes a `MultiSized Image` rendition for `AppIcon` for each idiom (phone, pad), next to the 1024px
 `Icon Image` renditions: the list of the icon's sizes, which CoreUI reads to pick one. AssetKit wrote none, and xless
 shipped the Xcode-named loose fallback PNGs (`AppIcon60x60@2x.png`, `AppIcon76x76@2x~ipad.png`) and the matching
-`CFBundleIcons` / `CFBundleIcons~ipad` entries, which it still does.
+`CFBundleIcons` / `CFBundleIcons~ipad` entries, which it still does. Since xless 0.13.2 the `assets` stage writes the
+two renditions. This is parity with actool; it is not what App Store Connect's icon display depends on (see "Not the
+cause of the placeholder icon" below).
 
-**What that cost.** App Store Connect and TestFlight showed Apple's grey grid placeholder instead of the icon of the
-iOS apps shipped with xless. Measured on 2026-11-30 on an app built by xless 0.13.0 (Xcode 27.2 pack, single-size icon):
-`GET /v1/builds/{id}/icons` (`buildIcons`) returned two `APP_STORE` icons. The one with `masked: false` was the app's
-1024 icon, read from the car's pad rendition; the one with `masked: true`, which is the one displayed, was Apple's own
-`Placeholder.mill`. The build's `iconAssetToken` was the 152px loose `AppIcon76x76@2x~ipad.png`. Three other
-xless-built apps of the same team had the same 152px token, and the one checked in full the same placeholder. So Apple
-read the icon and failed to make the masked one. `assetutil --info` showed that app's car to differ from actool's of
-the same icon set by these two renditions only. And in a car of that form (a sample's icon, compiled without them),
-CoreUI's own icon lookup (`-[CUICatalog iconImageWithName:scaleFactor:deviceIdiom:…desiredSize:]`, macOS 27.2) finds
-no icon for either idiom at 60, 76 or 1024 points, where it finds one in actool's.
-
-**The fix** (`ThirdParty/AssetKit/README.md`, patch 6). The `assets` stage now writes the two renditions, byte for
-byte as actool 27.2 (27B52) writes them for a single-size icon set; the name identifier in their keys is AssetKit's,
-as for every rendition. The format, read from actool's cars of a single-size set, a per-size set and one size at two
-scales:
+**The fix** (`ThirdParty/AssetKit/README.md`, patch 6). The two renditions are written byte for byte as actool 27.2
+(27B52) writes them for a single-size icon set; the name identifier in their keys is AssetKit's, as for every
+rendition. The format, read from actool's cars of a single-size set, a per-size set and one size at two scales:
 
 - Key: element 85, part 218, scale 1, the idiom (phone 1, pad 2), Dimension2 0, the asset's name identifier.
 - CSI header: flags, width, height, scale, pixel format and colour space 0; layout 1010; the name field holds the
@@ -46,14 +36,41 @@ compiles every iOS icon set from its 1024 image, filed under phone and pad, so i
 
 **Checked on a Mac** (Xcode 27.2): `assetutil --info` lists the same four `AppIcon` renditions for xless's car as for
 actool's (AssetType, Name, Idiom, Scale, Icon Index, Sizes); `--validate-file` passes (as it did without them);
-thinning for a phone keeps the phone icon and its list, as it does for actool's car; CoreUI's icon lookup returns a
-`CUINamedMultisizeImage` for both idioms, as from actool's car. `XcodeAppIconTests` compares xless's car with actool's
-on a Mac that has Xcode; the CoreUI lookup was run by hand and is in no test.
+thinning for a phone keeps the phone icon and its list, as it does for actool's car. CoreUI's own icon lookup
+(`-[CUICatalog iconImageWithName:scaleFactor:deviceIdiom:…desiredSize:]`, macOS 27.2) finds no icon for either idiom
+at 60, 76 or 1024 points in a car without the renditions, and returns a `CUINamedMultisizeImage` from xless's car now,
+as from actool's. `XcodeAppIconTests` compares xless's car with actool's on a Mac that has Xcode; the CoreUI lookup
+was run by hand and is in no test.
 
-**Not checked.** No build with these renditions has been uploaded yet, so that App Store Connect now makes the masked
-icon is still a hypothesis ([#181](https://github.com/fmsouza/xless/issues/181)). A build for one device family:
-actool then writes the `Icon Image` and the list of that family only, xless always both. Dark and tinted icon
-variants are a separate gap (docs/troubleshooting.md, "Known gaps").
+**Not covered.** A build for one device family: actool then writes the `Icon Image` and the list of that family
+only, xless always both. Dark and tinted icon variants are a separate gap (docs/troubleshooting.md, "Known gaps").
+
+### Not the cause of the placeholder icon
+The renditions were added on the hypothesis that App Store Connect showed Apple's grey grid placeholder instead of an
+app's icon because they were missing. That was wrong. What follows was measured on a real account on 2026-11-30 and
+reported to this repository; it cannot be measured again offline.
+
+- The observation behind the hypothesis: for a build made by xless 0.13.0 (Xcode 27.2 pack, single-size PNG icon),
+  `GET /v1/builds/{id}/icons` (`buildIcons`) returned two `APP_STORE` icons, `masked: false` being the app's 1024
+  icon (file name `AppIcon-0-0-1x~pad-0-1-85-220.png`) and `masked: true` being Apple's own `Placeholder.mill`; the
+  build's `iconAssetToken` was 152 x 152, from the loose `AppIcon76x76@2x~ipad.png`.
+- A build of the same app made by xless 0.13.2, with the renditions, got the same three records.
+- So did a build of the same app made, signed and uploaded entirely by Xcode 27.2 (an actool-compiled `Assets.car`,
+  exported with method `app-store-connect`, uploaded by `xcodebuild -exportArchive`), `Placeholder.mill` included.
+  These records are what Apple produces for a plain single-size PNG app icon, whoever builds it. A live App Store
+  app of another publisher has the same unmasked file-name pattern.
+- The two packages (xless's and Xcode's export) had the same file list, the same `Info.plist` apart from version
+  numbers and `BuildMachineOSBuild`, the same `PkgInfo`, entitlements, signing identity and chain and profile
+  entitlements; their `Assets.car` had the same header, key format and `Icon Image` renditions, and differed in the
+  `MultiSized Image` renditions (which 0.13.2 now writes), `NameIdentifier`, digests and sizes. Xcode's code
+  directory was smaller (31,703 against 129,047 bytes).
+- The cause: the App Store version being prepared had no build attached. It was version 1.0, the builds carried
+  other version strings, and a build attaches only to a version of its own version string. After
+  `xless release create <version>` (which renames the version being prepared) and
+  `xless release attach <version>+<build>`, the icon showed in App Store Connect; nothing else changed in between.
+
+So `masked: true` = `Placeholder.mill` and a 152px `iconAssetToken` do not indicate a broken build, and an app whose
+page shows the placeholder needs a build attached to its version ([release.md](../release.md)).
 
 ## 2. Fixed (2026-10-17): colorsets and transparent images
 Two AssetKit defects changed how assets draw, and are now patched (`ThirdParty/AssetKit/README.md`, patches 3 and 4):
@@ -101,11 +118,8 @@ thinning: "is not a valid AssetCatalog"), and the BITMAPKEYS descriptors did not
 checks passed without MultiSized Image renditions, and pass with them (gap 1).
 
 ## Follow-up
-Upload a build made with the MultiSized Image renditions (gap 1) and read its icons: `GET /v1/builds/{id}/icons`
-must return a `masked: true` icon that is the app's and not `Placeholder.mill`, and App Store Connect and TestFlight
-must show the icon. If the placeholder is still there, the renditions were not the cause, or not the only one: compare
-the upload's `Assets.car` with actool's again, starting with the name identifier, which AssetKit computes its own way.
-Record the result here and in [#181](https://github.com/fmsouza/xless/issues/181).
+The upload that the MultiSized Image fix (gap 1) waited for was made on 2026-11-30: App Store Connect's icon records
+are the same with and without the renditions, and the same as for an Xcode build. Nothing is left to check there.
 
 `make parity` has not been re-run since the fix (it needs this checkout's image); its rendition comparison, run by hand
 on actool's and xless's cars of HelloShip's catalog with an empty allow-list, reports no difference.

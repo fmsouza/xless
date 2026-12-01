@@ -203,9 +203,9 @@ private func iosIconRun(catalog cat: URL) async throws -> URL {
 // MARK: - MultiSized Image renditions
 
 /// actool writes, next to the `Icon Image` renditions of an app icon, one `MultiSized Image` rendition per idiom: the
-/// list of the icon's sizes in points, with the Icon Index of the `Icon Image` that holds each. Without it App Store
-/// Connect showed its placeholder for the app's icon (docs/research/parity-known-gaps.md, gap 1). The values are those
-/// of actool 27.2's car of a single-size icon set.
+/// list of the icon's sizes in points, with the Icon Index of the `Icon Image` that holds each. Without it CoreUI's icon
+/// lookup finds no icon in the car (docs/research/parity-known-gaps.md, gap 1; App Store Connect's icon display does not
+/// depend on it). The values are those of actool 27.2's car of a single-size icon set.
 @Test func iosSingleSizeIconCarListsItsSizePerIdiom() async throws {
     let app = try await iosIconRun(catalog: singleSizeCatalog(icon: solidPNG(64, r: 1, g: 2, b: 3)))
     let car = try CARFile(Data(contentsOf: app.appendingPathComponent("Assets.car")))
