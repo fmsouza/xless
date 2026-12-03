@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # On a Mac, the built xless builds an overlay's app natively, with the Xcode that is installed and stand-ins for rustup and cargo: the
 # stand-in is the app's build code, which looks for everything that it should not have and writes down what it got. Nothing is
-# downloaded, no Apple account, no keychain, and the home directory is the test's own; the user's is only asked whether it can be
-# listed (it cannot).
+# downloaded (but for one `git ls-remote` of github.com, where there is a network: git's TLS works in the sandbox), no Apple
+# account, no keychain, and the home directory is the test's own; the user's is only asked whether it can be listed (it cannot).
 # Elsewhere (Linux), an overlay builds natively where what its kind needs is installed: a bare machine is told what it lacks, and
 # `xless run --docker`, before anything runs; one that has it goes on (a dry run: the tools here are stand-ins).
 #   Tests/shell/overlay-native.test.sh            (builds xless with `swift build`; XLESS_BIN=<path> uses that binary)
@@ -133,8 +133,12 @@ probe() { name="$1"; shift; if "$@" >/dev/null 2>&1; then echo "$name: yes"; els
   probe token sh -c 'env | grep s3cret'
   probe told sh -c 'env | grep -q XLESS_SESSION='
   probe own sh -c 'echo x >"$HOME/mine" && cat "$HOME/mine" && echo x >"$TMPDIR/mine"'
+  # cargo fetches git dependencies with git: libgit2's TLS asks the keychain's service, which is refused (#217)
+  probe git-cli test "$CARGO_NET_GIT_FETCH_WITH_CLI" = true
   echo "home is $HOME"
 } >report 2>&1
+# what cargo's git runs, over HTTPS (where there is a network: the test looks outside first)
+if GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git ls-remote https://github.com/fmsouza/xless.git HEAD >/dev/null 2>git-err; then echo yes; else echo "no: $(tail -1 git-err)"; fi >git-report
 echo 'int main(void) { return 0; }' >m.c
 mkdir -p target/aarch64-apple-darwin/release
 "$CC_aarch64_apple_darwin" $CFLAGS_aarch64_apple_darwin -c m.c -o m.o
@@ -153,6 +157,8 @@ git -C "$t/app" add Cargo.toml Info.plist
 git -C "$t/app" -c user.name=x -c user.email=x@example.com -c commit.gpgsign=false commit -qm one
 
 work="$t/home/.cache/xless/work/demo"
+online=no
+if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git ls-remote https://github.com/fmsouza/xless.git HEAD >/dev/null 2>&1; then online=yes; fi
 begin=$SECONDS
 run run --config "$t/ov/demo.yml" --platform macos --to finalize
 [[ "$code" == 0 ]] || fail "xless run exited $code"
@@ -180,8 +186,14 @@ terminal: no
 token: no
 told: no
 own: yes
+git-cli: yes
 home is '"$t/home/.cache/xless/build-home"
 [[ "$(cat "$work/report")" == "$want" ]] || fail "the build code got something else: $(diff <(echo "$want") "$work/report")"
+if [[ "$online" == yes ]]; then
+  [[ "$(cat "$work/git-report")" == yes ]] || fail "git cannot fetch over HTTPS in the sandbox: $(cat "$work/git-report")"
+else
+  echo "note: no network here: git over HTTPS in the sandbox is not checked"
+fi
 [[ ! -e "$t/ov/x" && ! -e "$t/app/x" ]] || fail "it wrote where it may not"
 
 # Without the sandbox nothing of it runs: not when it is said to be there and is not, and not when the tool is gone (the rules
