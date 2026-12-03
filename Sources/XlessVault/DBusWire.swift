@@ -298,14 +298,14 @@ struct DBusDecoder {
     private mutating func text() throws -> String {
         let length = Int(try integer(UInt32.self))
         let utf8 = try take(length)
-        guard try take(1).first == 0, !utf8.contains(0), let s = String(validating: utf8, as: UTF8.self) else { throw DBusError.malformed("a string") }
+        guard try take(1).first == 0, !utf8.contains(0), let s = String(validUTF8: utf8) else { throw DBusError.malformed("a string") }
         return s
     }
 
     private mutating func signatureText() throws -> String {
         let length = Int(try take(1).first!)
         let utf8 = try take(length)
-        guard try take(1).first == 0, let s = String(validating: utf8, as: UTF8.self) else { throw DBusError.malformed("a signature") }
+        guard try take(1).first == 0, let s = String(validUTF8: utf8) else { throw DBusError.malformed("a signature") }
         return s
     }
 
@@ -507,7 +507,7 @@ public enum DBusAddress: Sendable, Equatable {
             bytes.append(value)
         }
         guard !bytes.contains(0) else { return nil }
-        return String(validating: bytes, as: UTF8.self)
+        return String(validUTF8: bytes)
     }
 
     /// The session bus: `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus` when it is there (systemd's user bus);
@@ -521,5 +521,28 @@ public enum DBusAddress: Sendable, Equatable {
             return ([.path(runtime + "/bus")], "$XDG_RUNTIME_DIR/bus")
         }
         return nil
+    }
+}
+
+extension String {
+    /// `bytes` as a string when they are UTF-8, else nil: the standard library's `String(validating:as:)` needs macOS 15,
+    /// and xless runs on macOS 14.
+    init?<Bytes: Collection>(validUTF8 bytes: Bytes) where Bytes.Element == UInt8 {
+        guard Self.isValidUTF8(bytes) else { return nil }
+        self.init(decoding: bytes, as: UTF8.self)
+    }
+
+    /// Whether `bytes` are UTF-8 (no overlong form, surrogate or value past U+10FFFF), without making a string of them:
+    /// for a secret, which a string would copy where nothing zeroes it.
+    static func isValidUTF8<Bytes: Collection>(_ bytes: Bytes) -> Bool where Bytes.Element == UInt8 {
+        var iterator = bytes.makeIterator()
+        var decoder = UTF8()
+        while true {
+            switch decoder.decode(&iterator) {
+            case .scalarValue: continue
+            case .emptyInput: return true
+            case .error: return false
+            }
+        }
     }
 }

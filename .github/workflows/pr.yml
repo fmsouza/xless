@@ -32,15 +32,15 @@ jobs:
         # failing here); only then does this container use public resolvers instead. A mirror that stopped answering
         # once hung this step until the job was cancelled (2026-11-23): each apt-get is bounded, and retried twice.
         # dbus, gnome-keyring and libsecret-tools: a real Secret Service for Tests/shell/secrets-service.test.sh, on a session
-        # bus of that test only.
+        # bus of that test only; without their recommends (a desktop's), in the one install that every Install tools step
+        # has (Tests/shell/ci-install-tools.test.sh). The other tools' recommends are in the image already.
         timeout-minutes: 30
         run: |
           getent hosts archive.ubuntu.com ports.ubuntu.com security.ubuntu.com >/dev/null \
             || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions edns0\n' > /etc/resolv.conf
           apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           for attempt in 1 2 3; do
-            timeout -k 10 180 $apt update && timeout -k 10 300 $apt install -y zip unzip rsync git python3 curl ca-certificates >/dev/null \
-              && timeout -k 10 300 $apt install -y --no-install-recommends dbus gnome-keyring libsecret-tools >/dev/null && break
+            timeout -k 10 180 $apt update && timeout -k 10 300 $apt install -y --no-install-recommends zip unzip rsync git python3 curl ca-certificates dbus gnome-keyring libsecret-tools >/dev/null && break
             [ "$attempt" -lt 3 ] || exit 1
             echo "::warning::installing the tools failed (attempt $attempt of 3), retrying"
             dpkg --configure -a >/dev/null 2>&1 || true    # an install stopped while dpkg ran would block the next one

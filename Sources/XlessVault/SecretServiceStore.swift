@@ -107,7 +107,7 @@ final class SecretServiceStore: NativeCredentialStore, @unchecked Sendable {
             let sealed = try c.cipher.seal(value)
             var bytes = sealed.value
             defer { bytes.withUnsafeMutableBytes { SecretBytes.zero($0) } }
-            let text = value.withUnsafeBytes { String(validating: $0, as: UTF8.self) != nil }
+            let text = value.withUnsafeBytes { String.isValidUTF8($0) }
             let properties = DBusValue.propertyDictionary([
                 "org.freedesktop.Secret.Item.Label": .string("xless \(name) \(description)"),
                 "org.freedesktop.Secret.Item.Attributes": .stringDictionary(Self.attributes(name)),

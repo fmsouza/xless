@@ -80,6 +80,22 @@ private func body(_ values: [DBusValue]) throws -> [UInt8] {
     #expect(throws: DBusError.self) { try DBusMessage.length(ofHeader: Array(huge.prefix(16))) }
 }
 
+@Test func textThatIsNotUTF8IsRefused() throws {
+    #expect(String(validUTF8: Array("héllo".utf8)) == "héllo")
+    #expect(String(validUTF8: [UInt8]()) == "")
+    for bad: [UInt8] in [[0xff], [0x68, 0xc3], [0xc0, 0xaf], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]] {
+        #expect(String(validUTF8: bad) == nil)
+        #expect(!String.isValidUTF8(bad))
+    }
+    #expect(String.isValidUTF8(Array("pem\n".utf8)))
+    // A string in a message, and a path in a bus address, that are not UTF-8.
+    var message = try DBusMessage(kind: .methodReturn, serial: 1, replySerial: 1, body: [.string("hello")]).encoded()
+    let at = try #require(message.indices.first { message[$0...].starts(with: Array("hello".utf8)) })
+    message[at + 1] = 0xff
+    #expect(throws: DBusError.self) { try DBusMessage.decode(message) }
+    #expect(DBusAddress.parse("unix:path=/tmp/a%ff") == [])
+}
+
 @Test func theSessionBusAddressIsReadFromTheEnvironmentOrTheRuntimeDirectory() {
     #expect(DBusAddress.parse("unix:path=/run/user/1000/bus") == [.path("/run/user/1000/bus")])
     #expect(DBusAddress.parse("unix:abstract=/tmp/dbus-AbC,guid=0123") == [.abstract("/tmp/dbus-AbC")])
