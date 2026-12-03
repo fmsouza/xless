@@ -155,7 +155,7 @@ struct AuthStatusReport: Encodable, Equatable {
     /// The secret store's lock.
     struct Store: Encodable, Equatable {
         /// unlocked, locked, unavailable (locked, and nothing to keep it unlocked in here), helper (the credential
-        /// helper's own lock), missing (no store) or error.
+        /// helper's own lock), keychain (the macOS Keychain's own lock), missing (no store) or error.
         let state: String
         var detail: String? = nil
         /// agent or keyring, when unlocked.
@@ -176,6 +176,7 @@ struct AuthStatusReport: Encodable, Equatable {
             do {
                 switch try SecretStoreCLI.backend() {
                 case .helper(let helper): return Store(state: "helper", detail: helper.helper.command)
+                case .native(let native): return Store(state: native.items.backend, detail: native.place)
                 case .vault(let vault):
                     guard let file = try vault.vault.read() else { return Store(state: "missing") }
                     if let held = SecretStoreCLI.cache.held(id: file.id) { return .unlocked(held, now: Date()) }
@@ -289,6 +290,7 @@ struct AuthStatusReport: Encodable, Equatable {
         case "locked": lines.append("  locked: a command that reads it asks the passphrase (`xless unlock` keeps it unlocked for this terminal)")
         case "unavailable": lines.append("  locked: each command that reads it asks the passphrase (it cannot be kept unlocked here)")
         case "helper": lines.append("  kept by the credential helper \(store.detail ?? "?"), which locks itself")
+        case "keychain": lines.append("  kept in \(store.detail ?? "the macOS Keychain"), which the system locks and unlocks")
         case "missing": lines.append("  none (`xless secrets init` creates one)")
         default: lines.append("  error (\(store.detail ?? "?"))")
         }

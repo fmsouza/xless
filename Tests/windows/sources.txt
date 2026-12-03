@@ -162,6 +162,8 @@
 + Sources/XlessVault/CredentialHelperOnWindows.swift
 + Sources/XlessVault/HelperJSON.swift
 + Sources/XlessVault/HelperSecretStore.swift
++ Sources/XlessVault/MacKeychain.swift
++ Sources/XlessVault/NativeSecretStore.swift
 + Sources/XlessVault/SecretStore.swift
 + Sources/XlessVault/VaultCrypto.swift
 + Sources/XlessVault/VaultEntry.swift
@@ -435,6 +437,8 @@
 + Tests/XlessVaultTests/HelperJSONTests.swift
 - Tests/XlessVaultTests/HelperSecretStoreTests.swift
 + Tests/XlessVaultTests/KernelKeyringCacheTests.swift
++ Tests/XlessVaultTests/MacKeychainTests.swift
++ Tests/XlessVaultTests/NativeSecretStoreTests.swift
 + Tests/XlessVaultTests/Support.swift
 + Tests/XlessVaultTests/VaultCryptoTests.swift
 + Tests/XlessVaultTests/VaultFormatTests.swift

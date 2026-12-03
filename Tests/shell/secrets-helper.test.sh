@@ -112,6 +112,11 @@ chmod 775 "$t/bin/xless-credential-pass"
 run list; refused "a group-writable helper" "can be written by other users"
 rm "$t/bin/xless-credential-pass"
 run list; refused "a missing helper" "is not on PATH"
-printf 'secrets:\n  backend: keychain\n' > "$config"
-run list; refused "a broken setting" "neither vault nor helper"
+printf 'secrets:\n  backend: wallet\n' > "$config"
+run list; refused "a broken setting" "none of vault, helper and keychain"
+if [[ "$(uname -s)" != Darwin ]]; then   # the Keychain itself: Tests/shell/secrets-keychain.test.sh
+  printf 'secrets:\n  backend: keychain\n' > "$config"
+  run list; refused "the Keychain off a Mac" "which this system does not have"
+  [[ ! -e "$t/home/.local/share/xless/vault/secrets.vault" ]] || fail "a vault was created"
+fi
 echo "secrets-helper: ok"

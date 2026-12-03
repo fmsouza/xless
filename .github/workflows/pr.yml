@@ -55,6 +55,7 @@ jobs:
       #   xcode-native: it builds with an installed Xcode, which is on a Mac only (overlay-native builds with one there, and
       #   checks here what a Linux machine lacks for an overlay)
       #   image-contents, image-direct: they read and run a built xless image (make test-image), which no job builds
+      #   secrets-keychain: it keeps secrets in a throw-away macOS keychain, which is on a Mac only
       - name: Shell tests
         run: |
           failed=""
@@ -101,6 +102,7 @@ jobs:
       #   fit-toolchain: after its record-flags checks, which run here, it fits a fixture with an open-source clang on Linux
       # xcode-native builds an app with this runner's Xcode and signs it with a throw-away certificate; nothing of it is uploaded.
       # overlay-native builds a stand-in overlay app in the sandbox; the runner needs no rustup for it.
+      # secrets-keychain keeps secrets in a throw-away keychain file that it makes and deletes; the login keychain is not touched.
       - name: Shell tests
         timeout-minutes: 30
         env:

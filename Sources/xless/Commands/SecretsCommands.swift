@@ -32,7 +32,8 @@ struct SecretsCommand: AsyncParsableCommand {
 
         With `secrets: { backend: helper, helper: <name> }` in ~/.config/xless/config.yml, an external credential \
         helper (xless-credential-<name> on PATH: your desktop keyring through secret-tool, pass, …) holds the secrets \
-        instead, and these commands work on it the same way (docs/secrets.md).
+        instead, and these commands work on it the same way (docs/secrets.md). On a Mac, `secrets: { backend: keychain }` \
+        keeps them in the macOS Keychain (the login keychain, or the file `keychain: <path>` names).
         """,
         subcommands: [SecretsInitCommand.self, SecretsStatusCommand.self, SecretsListCommand.self, SecretsImportCommand.self, SecretsImportEnvCommand.self,
                       SecretsExportCommand.self, SecretsRmCommand.self, SecretsUnlockCommand.self, SecretsLockCommand.self,
@@ -77,10 +78,20 @@ enum SecretStoreCLI {
         }
     }
 
-    /// What the vault-only commands (`passwd`) say with a credential helper.
-    static func vaultOnly(_ what: String, helper: HelperSecretStore) -> VaultError {
-        VaultError(.unsupportedByBackend, "\(what) is for the encrypted vault; the secrets are kept by \(helper.place) (secrets.backend in \(UserConfig.file().path))",
-                   fix: "use the keyring's or the password manager's own tools for its password")
+    /// What the vault-only commands (`passwd`) say with a credential helper or the Keychain.
+    static func vaultOnly(_ what: String, store: any SecretStore) -> VaultError {
+        VaultError(.unsupportedByBackend, "\(what) is for the encrypted vault; the secrets are kept by \(store.place) (secrets.backend in \(UserConfig.file().path))",
+                   fix: store is NativeSecretStore ? "a keychain's password is the system's: the login keychain's is your login password (System Settings), another one's is changed in Keychain Access"
+                                                   : "use the keyring's or the password manager's own tools for its password")
+    }
+
+    /// What `unlock` and `lock` say where the store keeps its own lock (`verb`: unlock or lock); nil for the vault.
+    static func ownLock(_ verb: String) throws -> String? {
+        switch try backend() {
+        case .vault: nil
+        case .helper: "the credential helper keeps its own lock (\(verb) your keyring or agent with its own tools); nothing to do"
+        case .native(let native): "\(native.place) keeps its own lock (the system \(verb)s it, and asks when it must); nothing to do"
+        }
     }
 
     /// Runs a command's body hardened (`SecretScope`), any failure as a `[config] cause — fix` error.
@@ -105,8 +116,13 @@ enum SecretStoreCLI {
     /// The `--remember` hold, refused up front (before any passphrase) where there is nothing to keep it in.
     static func remember(_ text: String?) throws -> SecretHold? {
         guard let text else { return nil }
-        if case .helper = try backend() {
+        switch try backend() {
+        case .vault: break
+        case .helper:
             say("note: --remember is for the encrypted vault; the credential helper keeps its own lock")
+            return nil
+        case .native(let native):
+            say("note: --remember is for the encrypted vault; \(native.place) keeps its own lock")
             return nil
         }
         let hold = try HeldSecrets.settings.get().hold(text, option: "--remember", stage: .config)
@@ -181,6 +197,12 @@ struct SecretsInitCommand: ParsableCommand {
                 let count = try helper.existingCatalog().entries.count
                 print("\(helper.place) answers and holds \(count) xless entr\(count == 1 ? "y" : "ies"); there is no store to create (secrets.backend is helper)")
                 return
+            case .native(let native):
+                // That it answers, and keeps what it is given: a throwaway entry stored, read back and removed.
+                try native.probeWrites(reason: "`xless secrets init`")
+                let count = try native.existingCatalog().entries.count
+                print("\(native.place) answers (a test entry was stored, read back and removed) and holds \(count) xless entr\(count == 1 ? "y" : "ies"); there is no store to create (secrets.backend is \(native.items.backend))")
+                return
             case .vault(let v): vault = v
             }
             let remember = try SecretStoreCLI.remember(options.remember)
@@ -223,6 +245,8 @@ struct SecretsStatusCommand: ParsableCommand {
             switch try SecretStoreCLI.backend() {
             case .helper(let helper):
                 print(VaultReport.status(helper: helper, catalog: try helper.existingCatalog()))
+            case .native(let native):
+                print(VaultReport.status(native: native, catalog: try native.existingCatalog()))
             case .vault(let vault):
                 let file = try vault.vault.read()
                 let cache = SecretStoreCLI.cache
@@ -423,7 +447,7 @@ struct SecretsUnlockCommand: ParsableCommand {
     func run() throws {
         try SecretStoreCLI.run {
             guard case .vault(let vault) = try SecretStoreCLI.backend() else {
-                print("the credential helper keeps its own lock (unlock your keyring or agent with its own tools); nothing to do")
+                print(try SecretStoreCLI.ownLock("unlock") ?? "")
                 return
             }
             guard let hold = try SecretStoreCLI.remember(remember) else { return }
@@ -438,7 +462,7 @@ struct SecretsLockCommand: ParsableCommand {
     func run() throws {
         try SecretStoreCLI.run {
             guard case .vault(let vault) = try SecretStoreCLI.backend() else {
-                print("the credential helper keeps its own lock (lock your keyring or agent with its own tools); nothing to do")
+                print(try SecretStoreCLI.ownLock("lock") ?? "")
                 return
             }
             let file = try SecretStoreCLI.existing(vault)
@@ -458,7 +482,8 @@ struct SecretsPasswdCommand: ParsableCommand {
         try SecretStoreCLI.run {
             let vault: VaultSecretStore
             switch try SecretStoreCLI.backend() {
-            case .helper(let helper): throw SecretStoreCLI.vaultOnly("`xless secrets passwd`", helper: helper)
+            case .helper(let helper): throw SecretStoreCLI.vaultOnly("`xless secrets passwd`", store: helper)
+            case .native(let native): throw SecretStoreCLI.vaultOnly("`xless secrets passwd`", store: native)
             case .vault(let v): vault = v
             }
             let file = try SecretStoreCLI.existing(vault)

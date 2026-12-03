@@ -130,6 +130,45 @@ throwaway entry; and a key the store fails to keep after all is written to a new
 a path asked on the terminal) with the `xless secrets import` command to run, rather than dropped
 ([secrets.md](secrets.md#when-the-helper-cannot-keep-a-key-apple-offers-once)).
 
+### With the macOS Keychain
+
+With `secrets: { backend: keychain }` on a Mac, each secret is a generic-password item of the login keychain (or of the
+keychain file `secrets.keychain` names), and its protection at rest is the Keychain's: encrypted under the keychain's
+password, which for the login keychain is your login password
+([secrets.md](secrets.md#keeping-the-secrets-in-the-macos-keychain)). xless uses Security.framework in its own process: no
+helper, no `security` tool, so no secret is on a command line, in the environment or in a file. A value read is copied into
+memory that xless zeroes, and the copy Security.framework handed over is zeroed too; what the system's own processes keep is
+theirs. The entries' names, kinds and IDs are attributes of the items (not secret, not sealed: their integrity is the
+Keychain's). Writes take the vault's writers' lock; a value is changed in place, so a failed write leaves the old one.
+
+**Who may read an item** was settled before the code ([#220](https://github.com/fmsouza/xless/issues/220)), from three
+possibilities:
+
+1. *An access control of user presence* (Touch ID or the login password on every read, the agent then holding what was
+   read for the terminal). The Keychain gives such controls to items of the *data protection* keychain only, which a program
+   may use only with an application identifier and a `keychain-access-groups` entitlement: a Developer ID signature with a
+   provisioning profile. xless is signed ad hoc, so it cannot. Left out; it would come with such a release.
+2. *A trusted-application access list.* This is what xless uses, and it is what the Keychain gives a new item of a
+   file-based keychain by default: only the program that made it reads it without a question. For a program signed ad hoc,
+   as xless is, that program is the hash of its code: the `security` tool, Keychain Access, any other program, and *another
+   xless* (an upgrade, or one put in the place of yours) make the system ask first, in a window that wants the keychain's
+   password. A binary changed on disk is another program.
+3. *What a build's tools can reach.* Every tool xless runs starts with `XLESS_NO_SECRET_STORE=1`, in a session of its own
+   ([the build and your secrets](#the-build-and-your-secrets)), so an xless it runs does not open the store; but a variable
+   can be unset. An overlay's build on a Mac runs in a sandbox that refuses the keychain's services
+   ([below](#an-overlays-build-on-a-mac)). A native build of an `xless.yml` project is not sandboxed.
+
+**What an attacker who runs as you can do** with this backend, beyond [what it can do anyway](#what-an-attacker-who-runs-as-you-can-do):
+run *that same* xless (`xless secrets export ASC_KEY_P8 --out …`, with `XLESS_NO_SECRET_STORE` unset), which the Keychain
+answers without asking while the keychain is unlocked, that is, while you are logged in. So does the code of a native
+build, which runs as you. Nothing has to be unlocked or held for it, as it must with the vault, whose agent refuses a
+process outside your terminal's session. Against such code the Keychain is no stronger than a [credential
+helper](#with-a-credential-helper), and weaker than the vault: keep the secrets in the vault (`backend: vault`, the default)
+when you build projects whose code you do not trust natively, or build them in Docker ([a build that means
+harm](#a-build-that-means-harm)). What it cannot do without a window you answer: read an item with its own program,
+`security`, or a changed xless. **With the disk only** (a stolen Mac, a backup), it has the keychain file, and needs the
+keychain's password. For the same reason a session saved across reboots is not kept there ([across reboots](#across-reboots)).
+
 ## Holding an unlock: off by default, in memory
 <a id="caches-off-by-default-at-most-an-hour"></a>
 
@@ -369,7 +408,8 @@ without a passphrase, and are not used: they cannot keep it from build code.
 
 Both would let code that builds an app have a session that lasts across reboots, which nothing xless holds may. The same
 holds for a [credential helper](secrets.md#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers), which any
-process of yours can run: there `--across-reboots` is refused.
+process of yours can run, and for [the Keychain as the secret store](#with-the-macos-keychain), which answers any process
+of yours that runs xless: with either, `--across-reboots` is refused.
 
 ### What an attacker who runs as you can do
 

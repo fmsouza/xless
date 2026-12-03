@@ -21,10 +21,13 @@ struct VaultSavedSession: SavedSession {
 
     static func configured() throws -> VaultSecretStore {
         if HeldSecrets.isOff { throw unsupported("XLESS_NO_SECRET_STORE=1 is set") }
-        guard case .vault(let vault) = try SecretStoreCLI.backend() else {
+        switch try SecretStoreCLI.backend() {
+        case .vault(let vault): return vault
+        case .helper:
             throw unsupported("a credential helper holds the secrets, and whatever can run it could read the session (secrets.backend in config.yml)")
+        case .native(let native):
+            throw unsupported("\(native.place) holds the secrets, and whatever can run xless could read the session from it (secrets.backend in config.yml)")
         }
-        return vault
     }
 
     static func unsupported(_ why: String) -> XlessError {
