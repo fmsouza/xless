@@ -31,13 +31,16 @@ jobs:
         # The runners' resolver can fail on *.ubuntu.com while public resolvers answer (seen 2026-11-11, every job
         # failing here); only then does this container use public resolvers instead. A mirror that stopped answering
         # once hung this step until the job was cancelled (2026-11-23): each apt-get is bounded, and retried twice.
+        # dbus, gnome-keyring and libsecret-tools: a real Secret Service for Tests/shell/secrets-service.test.sh, on a session
+        # bus of that test only; without their recommends (a desktop's), in the one install that every Install tools step
+        # has (Tests/shell/ci-install-tools.test.sh). The other tools' recommends are in the image already.
         timeout-minutes: 30
         run: |
           getent hosts archive.ubuntu.com ports.ubuntu.com security.ubuntu.com >/dev/null \
             || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions edns0\n' > /etc/resolv.conf
           apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           for attempt in 1 2 3; do
-            timeout -k 10 180 $apt update && timeout -k 10 300 $apt install -y zip unzip rsync git python3 curl ca-certificates >/dev/null && break
+            timeout -k 10 180 $apt update && timeout -k 10 300 $apt install -y --no-install-recommends zip unzip rsync git python3 curl ca-certificates dbus gnome-keyring libsecret-tools >/dev/null && break
             [ "$attempt" -lt 3 ] || exit 1
             echo "::warning::installing the tools failed (attempt $attempt of 3), retrying"
             dpkg --configure -a >/dev/null 2>&1 || true    # an install stopped while dpkg ran would block the next one
@@ -56,7 +59,10 @@ jobs:
       #   checks here what a Linux machine lacks for an overlay)
       #   image-contents, image-direct: they read and run a built xless image (make test-image), which no job builds
       #   secrets-keychain: it keeps secrets in a throw-away macOS keychain, which is on a Mac only
+      # secrets-service may not skip here (XLESS_TEST_SECRET_SERVICE): it runs gnome-keyring-daemon on a bus of its own.
       - name: Shell tests
+        env:
+          XLESS_TEST_SECRET_SERVICE: "1"
         run: |
           failed=""
           for t in Tests/shell/*.test.sh; do
@@ -100,6 +106,7 @@ jobs:
       # As in the Linux job. Skipped here, with the guard's reason:
       #   pack-check: a pack's SDK holds Endian.h and endian.h side by side, which a Mac's case-insensitive disk cannot
       #   fit-toolchain: after its record-flags checks, which run here, it fits a fixture with an open-source clang on Linux
+      #   secrets-service: the Secret Service backend is for Linux (its D-Bus client's tests run in swift test here too)
       # xcode-native builds an app with this runner's Xcode and signs it with a throw-away certificate; nothing of it is uploaded.
       # overlay-native builds a stand-in overlay app in the sandbox; the runner needs no rustup for it.
       # secrets-keychain keeps secrets in a throw-away keychain file that it makes and deletes; the login keychain is not touched.

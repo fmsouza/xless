@@ -35,7 +35,9 @@ struct SecretsCommand: AsyncParsableCommand {
         instead, and these commands work on it the same way (docs/secrets.md). On a Mac, `secrets: { backend: keychain }` \
         keeps them in the macOS Keychain (the login keychain, or the file `keychain: <path>` names). On Windows, \
         `secrets: { backend: windows }` keeps them in a file of their own whose key Windows seals for your account \
-        (DPAPI), in Credential Manager: nothing is asked while you are signed in.
+        (DPAPI), in Credential Manager: nothing is asked while you are signed in. On Linux, \
+        `secrets: { backend: secret-service }` keeps them in your desktop keyring (GNOME Keyring, KWallet) through the \
+        Secret Service, which xless talks to itself.
         """,
         subcommands: [SecretsInitCommand.self, SecretsStatusCommand.self, SecretsListCommand.self, SecretsImportCommand.self, SecretsImportEnvCommand.self,
                       SecretsExportCommand.self, SecretsRmCommand.self, SecretsUnlockCommand.self, SecretsLockCommand.self,

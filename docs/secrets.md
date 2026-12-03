@@ -3,7 +3,8 @@
 On your own machine, xless keeps Apple keys in an encrypted file rather than in plain `.p8` and `.pem` files, or in
 your desktop keyring or pass through a [credential helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers),
 or on a Mac in [the macOS Keychain](#keeping-the-secrets-in-the-macos-keychain), or on Windows with [a key that Windows
-keeps for you](#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager).
+keeps for you](#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager), or on Linux in [your desktop keyring
+through the Secret Service](#keeping-the-secrets-in-your-desktop-keyring-the-secret-service).
 When a command needs a secret that the environment does not provide, it reads it from this store. CI keeps using environment
 variables and `_FILE` variables ([signing-and-testflight.md](signing-and-testflight.md#secrets)), and never opens the
 store.
@@ -248,7 +249,8 @@ run them before it. `xless run` uses the same for its own steps, and runs no cod
 If you already keep secrets in a desktop keyring (GNOME Keyring, KWallet or KeePassXC, through the Secret Service) or
 in [pass](https://www.passwordstore.org/), xless can keep its secrets there instead of in its own encrypted file. xless
 is a static binary and does not link libsecret or GnuPG: it runs a small helper program, `xless-credential-<name>`,
-which talks to your keyring. Choose it in `~/.config/xless/config.yml` (`$XDG_CONFIG_HOME/xless/config.yml`):
+which talks to your keyring. For a desktop keyring, [`backend: secret-service`](#keeping-the-secrets-in-your-desktop-keyring-the-secret-service)
+does the same without a helper, and reads the items the `secret-tool` helper wrote. Choose it in `~/.config/xless/config.yml` (`$XDG_CONFIG_HOME/xless/config.yml`):
 
 ```yaml
 secrets:
@@ -447,6 +449,74 @@ store's secrets would be lost: put the file back, or remove the credential if it
 
 What this protects against, and what it does not: [security.md](security.md#with-windows-own-key). Not there yet: Windows
 Hello before the key is opened, the counterpart of Touch ID.
+
+## Keeping the secrets in your desktop keyring (the Secret Service)
+
+On a Linux desktop, xless can keep its secrets in your keyring, the one that unlocks with your login: GNOME Keyring, KWallet
+(KDE Frameworks 5.97 or later) or KeePassXC with its Secret Service integration on. xless talks to it itself, over the
+session D-Bus (the Secret Service API, `org.freedesktop.secrets`): there is no helper to install, no `secret-tool` to have,
+and no secret is ever on a command line. Choose it in `~/.config/xless/config.yml`:
+
+```yaml
+secrets:
+  backend: secret-service    # the keyring's default collection (GNOME's "Login")
+```
+
+```yaml
+secrets:
+  backend: secret-service
+  collection: Work           # another collection, by its alias or its label (what Seahorse or KWallet Manager shows)
+```
+
+Each entry is one item of that collection, made exactly as the [`secret-tool` helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers)
+makes it: the attributes `application=xless` and `xless-name=<NAME>`, and the label `xless <NAME> <its kind and IDs as JSON>`,
+so `xless secrets list` reads them without reading any secret. **Items the helper wrote are read as they are**, and the other way
+round: moving from `backend: helper, helper: secret-tool` to `backend: secret-service` is changing that one line (with the
+default collection; the helper uses it too). A secret can be any bytes, of any size (the helper's 8 KiB limit was `secret-tool`'s).
+
+Every `xless secrets` command works the same, and so does everything that reads or writes secrets (`xless ship`, `xless run`
+and the stage commands, `xless auth api-key create`, `xless certs create`, `xless keys create`, `xless provision apply`,
+`sign bootstrap`, `xless webhooks create`). A few differ:
+
+- `init` creates nothing: it checks that the keyring answers and keeps what it is given (it stores a throwaway entry
+  `xless-store-probe.<random>`, reads it back and removes it). Before Apple creates a key it offers once, the account
+  commands make the same test write, as [with a helper](#when-the-helper-cannot-keep-a-key-apple-offers-once), and the
+  rescue of such a key applies as there.
+- `unlock`, `lock` and `xless unlock` have nothing to do, and `--remember` is ignored: the keyring locks and unlocks itself.
+- `passwd` is refused: change the keyring's password in Seahorse (Passwords and Keys) or KWallet Manager.
+- `xless auth login --across-reboots` is refused ([why](security.md#across-reboots)).
+
+**A locked keyring** is unlocked by the keyring itself: xless asks it to, and it shows its own window for its password (xless
+never sees that password). With `--no-input`, or without a display (no `DISPLAY` or `WAYLAND_DISPLAY`: over `ssh`, say), that
+window is not asked for: the command stops with exit code 23 and says so. Unlock the keyring first (log in to the desktop, or
+unlock it in Seahorse or KWallet Manager), and run it again. xless waits for the window at most 2 minutes, and for any other
+answer of the keyring 25 seconds.
+
+**On the bus, the secrets are encrypted**: xless opens the session with `dh-ietf1024-sha256-aes128-cbc-pkcs7` (a key agreed with
+the keyring, AES-128), as libsecret does. A keyring that offers only `plain` (secrets in clear on the bus) is refused, unless
+you allow it:
+
+```yaml
+secrets:
+  backend: secret-service
+  allow-plain: true          # only for a keyring that offers no encrypted session
+```
+
+**When it is not there.** A headless server, a container, `ssh` without a desktop session and WSL usually have no session bus,
+or no keyring on it. xless looks for the bus in `DBUS_SESSION_BUS_ADDRESS`, else at `$XDG_RUNTIME_DIR/bus`, and for a keyring
+that owns `org.freedesktop.secrets` there; without one, a command that needs it stops with an error that says which, and what to
+do: run it in your desktop session, or `secrets: { backend: vault }`. xless never falls back to another store by itself, and
+does not start one. Elsewhere than on Linux, `backend: secret-service` is an error.
+
+**Which to choose.** Prefer `backend: secret-service` to the `secret-tool` helper wherever a keyring answers on the session bus:
+nothing to install or put on PATH, no size limit, encrypted on the bus, and the same items. Keep the helper for a keyring the
+Secret Service cannot reach but libsecret can (KWallet before 5.97 has no Secret Service), and the vault (the default) on a
+server, in a container, or where you build code you do not trust natively ([security.md](security.md#with-the-secret-service)).
+
+Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. Moving between the vault
+and the keyring is done entry by entry, as [for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers).
+What this protects against, and what it does not: [security.md](security.md#with-the-secret-service). Tested against GNOME
+Keyring; KWallet and KeePassXC speak the same protocol, and have not been tried ([systems.md](systems.md#linux)).
 
 ## The file
 

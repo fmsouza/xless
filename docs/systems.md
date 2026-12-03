@@ -28,6 +28,11 @@ All of the table but a Swift app for the simulator: natively for Swift packages,
 is held in an agent in memory (Linux 5.3 or later), else in the kernel's keyring where that works
 ([secrets.md](secrets.md#staying-unlocked)).
 
+The secrets can be kept in your desktop keyring through the Secret Service instead of xless's own store
+([secrets.md](secrets.md#keeping-the-secrets-in-your-desktop-keyring-the-secret-service)): CI tests it against GNOME Keyring on
+a session bus of the test's own, with libsecret's `secret-tool` reading what xless wrote and the other way round. KWallet and
+KeePassXC were not tried, nor a keyring's own unlock window.
+
 A whole run against a real Apple account, for a new app, from the first API key to a TestFlight build on a device and a submission
 to App Review, was made on Linux arm64 on 2026-11-24: [acceptance-m7.md](acceptance-m7.md). The approval, the release to the App Store
 and the two last checks of that list were not part of it ([#181](https://github.com/fmsouza/xless/issues/181)).

@@ -113,7 +113,7 @@ run list; refused "a group-writable helper" "can be written by other users"
 rm "$t/bin/xless-credential-pass"
 run list; refused "a missing helper" "is not on PATH"
 printf 'secrets:\n  backend: wallet\n' > "$config"
-run list; refused "a broken setting" "none of vault, helper, keychain and windows"
+run list; refused "a broken setting" "none of vault, helper, keychain, windows and secret-service"
 if [[ "$(uname -s)" != Darwin ]]; then   # the Keychain itself: Tests/shell/secrets-keychain.test.sh
   printf 'secrets:\n  backend: keychain\n' > "$config"
   run list; refused "the Keychain off a Mac" "which this system does not have"

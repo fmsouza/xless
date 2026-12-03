@@ -83,6 +83,7 @@ let package = Package(
             "XlessCore", "CXlessProcess",
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "_CryptoExtras", package: "swift-crypto"),
+            .product(name: "BigInt", package: "BigInt"), // the Secret Service's Diffie-Hellman session
         ]),
         // The xless agent (docs/security.md#holding-an-unlock-off-by-default-in-memory): the opt-in process that holds the store's
         // data key and an Apple ID session in memory for `xless unlock`, `--remember` and `--keep`, and its client.

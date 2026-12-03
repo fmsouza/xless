@@ -155,7 +155,8 @@ struct AuthStatusReport: Encodable, Equatable {
     /// The secret store's lock.
     struct Store: Encodable, Equatable {
         /// unlocked, locked, unavailable (locked, and nothing to keep it unlocked in here), helper (the credential
-        /// helper's own lock), keychain (the macOS Keychain's own lock), windows (Windows' DPAPI), missing (no store) or error.
+        /// helper's own lock), keychain (the macOS Keychain's own lock), windows (Windows' DPAPI), secret-service (the keyring's
+        /// own lock, on Linux), missing (no store) or error.
         let state: String
         var detail: String? = nil
         /// agent or keyring, when unlocked.
@@ -292,6 +293,7 @@ struct AuthStatusReport: Encodable, Equatable {
         case "helper": lines.append("  kept by the credential helper \(store.detail ?? "?"), which locks itself")
         case "keychain": lines.append("  kept in \(store.detail ?? "the macOS Keychain"), which the system locks and unlocks")
         case "windows": lines.append("  kept in \(store.detail ?? "Windows' own store"), whose key Windows unseals while you are signed in")
+        case "secret-service": lines.append("  kept in \(store.detail ?? "the Secret Service"), which your keyring locks and unlocks")
         case "missing": lines.append("  none (`xless secrets init` creates one)")
         default: lines.append("  error (\(store.detail ?? "?"))")
         }
