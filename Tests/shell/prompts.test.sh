@@ -170,7 +170,7 @@ for what in ("ASC_KEY_P8 --file $T/AuthKey_ABCDE12345.p8 --issuer-id 69a6de7e-12
              "XLESS_DIST_KEY --file $T/rsa.pem", "NOTE --file $T/note"):
     rc, shown, n = a.run("$X secrets import " + what, PASS, "n")
     check(rc == 0, "a secret is imported", shown)
-EXPORT = "$X secrets export NOTE --out $T/out.$RANDOM"
+EXPORT = "$X secrets export NOTE --out $(mktemp -u $T/out.XXXXXX)"
 
 # ---- the offer -------------------------------------------------------------------------------------------------------------
 rc, shown, n = a.run(EXPORT, PASS)
@@ -196,7 +196,7 @@ def yes_to_what_cannot_be():
     os.makedirs(t + "/run/xless-agent", exist_ok=True)
     os.chmod(t + "/run/xless-agent", 0o755)
     return "y"
-for command, answers in ((EXPORT, (PASS,)), ("XDG_DATA_HOME=$T/init.$RANDOM $X secrets init", (PASS, PASS))):
+for command, answers in ((EXPORT, (PASS,)), ("XDG_DATA_HOME=$(mktemp -u $T/init.XXXXXX) $X secrets init", (PASS, PASS))):
     rc, shown, n = a.run(command, *answers, yes_to_what_cannot_be)
     check(rc == 0 and "note: the store is not kept unlocked" in shown and "Kept." not in shown, "nothing is said to be kept that is not, and the command goes on", (rc, shown))
     rc, shown, n = a.run(EXPORT, PASS)
