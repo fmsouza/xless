@@ -37,9 +37,11 @@ struct SecretsCommand: AsyncParsableCommand {
         `secrets: { backend: windows }` keeps them in a file of their own whose key Windows seals for your account \
         (DPAPI), in Credential Manager: nothing is asked while you are signed in. On Linux, \
         `secrets: { backend: secret-service }` keeps them in your desktop keyring (GNOME Keyring, KWallet) through the \
-        Secret Service, which xless talks to itself. `xless secrets migrate` moves the secrets from one backend to another.
+        Secret Service, which xless talks to itself. `xless secrets migrate` moves the secrets from one backend to another; \
+        `xless secrets backup` writes them to one file sealed with a passphrase of its own, and `xless secrets restore` puts them back.
         """,
         subcommands: [SecretsInitCommand.self, SecretsStatusCommand.self, SecretsListCommand.self, SecretsImportCommand.self, SecretsImportEnvCommand.self, SecretsMigrateCommand.self,
+                      SecretsBackupCommand.self, SecretsRestoreCommand.self,
                       SecretsExportCommand.self, SecretsRmCommand.self, SecretsUnlockCommand.self, SecretsLockCommand.self,
                       SecretsPasswdCommand.self, SecretsMaterializeCommand.self, SecretsNamedByCommand.self, SecretsRedactCommand.self])
 }

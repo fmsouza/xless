@@ -124,6 +124,8 @@ for args in (["secrets", "import", "ASC_KEY_P8", "--file", t + "/AuthKey_ABCDE12
              ["secrets", "import", "XLESS_DIST_KEY", "--file", t + "/rsa.pem"], ["secrets", "import", "NOTE", "--file", t + "/secret"]):
     rc, out = on_a_terminal([xless, *args], [PASS, "n"])
     check(rc == 0, "setting up: " + " ".join(args[:3]), out)
+rc, out = on_a_terminal([xless, "secrets", "backup", "--out", t + "/store.xlbackup"], [PASS, PASS, PASS])   # for `secrets restore`
+check(rc == 0, "setting up: secrets backup", out)
 
 def walk(command, path):
     name = path + [command["commandName"]]
@@ -142,7 +144,7 @@ ASKS = {
     "inspect": "--config %T/tauri.yml", "tauri inspect": "--config %T/tauri.yml", "package": "--project %T/app --platform macos",
     "sign bootstrap": "--type developer-id",
     "secrets init": "", "secrets import": "OTHER --file %T/secret", "secrets import-env": "%T/testflight.env", "secrets export": "NOTE --out %T/new", "secrets rm": "NOTE", "secrets passwd": "",
-    "secrets migrate": "NOTE --to helper:keep",
+    "secrets migrate": "NOTE --to helper:keep", "secrets backup": "--out %T/newbackup", "secrets restore": "%T/store.xlbackup",
     "secrets unlock": "--remember 1h", "unlock": "", "session": "-- true", "secrets materialize": "sign=XLESS_DIST_KEY --allow-disk",
     "live-check": "",
     # a confirmation

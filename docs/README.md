@@ -58,7 +58,7 @@ The [README](../README.md) says what xless is and how to install it. These are t
   how to wipe everything.
 - [secrets.md](secrets.md): `xless secrets`, the encrypted store for Apple keys on your own machine, how the
   pipeline reads it, and typing its passphrase once: keeping it unlocked (`xless unlock`, `xless lock`), one unlock for a
-  script (`xless session`).
+  script (`xless session`), moving the secrets to another backend, and backing them up (`xless secrets backup`, `restore`).
 - [apple-requirements.md](apple-requirements.md): everything xless needs from Apple, and the audit behind that list.
 
 ## Reference

@@ -59,7 +59,8 @@ overlay's build on a Mac in a sandbox.
    (`xless secrets export --out`, `xless sign bootstrap --out`): a new file, opened with `O_EXCL`, mode 0600, never an
    overwrite. Imports offer to delete the file they read. Moving the secrets to another backend (`xless secrets migrate`) is
    done in the one process's memory, never through a file, and removes nothing from the source before the target has it, read
-   back and compared ([secrets.md](secrets.md#moving-the-secrets-to-another-backend)). Two things need a file for a moment: rcodesign its key, and a
+   back and compared ([secrets.md](secrets.md#moving-the-secrets-to-another-backend)). A backup (`xless secrets backup`) holds
+   the secrets sealed under a passphrase of its own, never in clear ([below](#backups)). Two things need a file for a moment: rcodesign its key, and a
    container its secrets. Each is mode 0600 in a fresh directory of mode 0700 (the containers' on a tmpfs, unless you allow a
    disk), and is removed when the tool or the container ends, on an error, and when a signal ends xless (Ctrl-C, Ctrl-\\,
    SIGTERM, a fault of its own: any that can be caught; a stack that overflows is, in the threads that start tools or make such
@@ -243,6 +244,35 @@ lock; an item is replaced in place by the keyring (`CreateItem` with `replace`),
   build projects whose code you do not trust natively, or build them in Docker ([a build that means harm](#a-build-that-means-harm)).
 - **With the disk only** (a stolen laptop, a backup), the keyring's file needs the keyring's password.
 - A session saved across reboots is not kept there ([across reboots](#across-reboots)).
+
+### Backups
+
+`xless secrets backup --out <file>` writes a portable copy of every secret ([secrets.md](secrets.md#backing-up-the-store)).
+
+- **Format.** One JSON file (`"format": "xless-secrets-backup"`, `"version": 1`, `"minimumReaderVersion": 1`), sealed as the
+  vault is: a random 256-bit data key seals each entry with AES-256-GCM, its name, kind and metadata authenticated as the
+  seal's associated data; the data key is wrapped under a key derived from the backup's own passphrase by scrypt (N = 2^17,
+  r = 8, p = 1); the format name is part of what the wrapped key authenticates, so a backup never opens as a store nor a
+  store as a backup. A manifest, sealed with the data key, authenticates the header, when, by which xless and from which
+  backend it was made, how many entries there are, their order and each one's seal (its SHA-256): what the vault itself does
+  not detect (an entry removed, or one put back from an older copy) makes a backup fail to open as a whole. The names, kinds
+  and IDs are in clear, as in the store, so `--list` works without the passphrase; it says that nothing is checked then.
+- **In memory.** Each value is read from the store, sealed and wiped, one at a time; the passphrase is read from the
+  terminal only, with echo off, and wiped after use. Restoring opens the whole backup (every seal checked) before anything is
+  written, and writes through the target's own store, as `migrate` does. No value, nor the passphrase, is on a command
+  line, in an environment, in a log, in an error, or in a file in clear.
+- **The file** is created with `O_EXCL` and `O_NOFOLLOW`, mode 0600 (on Windows an access list naming only you), never over
+  an existing file and never through a link, synced to the disk, and read back.
+- **What it exposes.** Whoever has the file and its passphrase has every key in it, for as long as Apple accepts the key,
+  wherever the file is (a USB stick, a cloud drive, a mail): its protection is the passphrase alone (scrypt slows down
+  guessing; it does not stop a weak passphrase from being guessed). Choose a long one that is not the store's, keep the file
+  off the machine, and do not keep more copies than you need. Unlike the store, it is not tied to a machine or an account.
+- **Destroying old backups.** Revoking a key at Apple (`xless auth api-key revoke`, `xless certs revoke`, `xless keys
+  revoke`) makes every copy of it useless; that is the only certain way. Then delete the old backups (`rm`, and empty
+  the trash of a synced folder; on a disk that keeps old blocks, an SSD or a copy-on-write file system, a deleted file may
+  still be readable, so the revocation is what counts), and those that hold keys you have replaced. A passphrase that may
+  have leaked makes each backup made with it as exposed as its file: revoke the keys in it, or make a new backup and destroy
+  the old ones.
 
 ## Holding an unlock: off by default, in memory
 <a id="caches-off-by-default-at-most-an-hour"></a>
@@ -1166,7 +1196,8 @@ Removing the store removes xless's only copy of the keys it created, and cannot 
 what you no longer use: `xless auth api-key revoke <KEY_ID>`, `xless certs revoke <ID>` (not a Developer ID
 certificate you shipped with: the apps it signed stop opening), `xless keys revoke <ID>` (each asks first), and export
 what you keep. A key Apple still accepts stays dangerous wherever a copy of it is: an old backup of the store opens
-with the passphrase it had then. Then:
+with the passphrase it had then, and so does a backup that `xless secrets backup` wrote, with its own ([destroy those
+too](#backups)). Then:
 
 ```sh
 xless lock                               # forget everything held, a session saved across reboots included

@@ -5,10 +5,11 @@ import XlessCore
 /// The store's cryptography: a random 256-bit data key seals each entry (AES-256-GCM); the data key is wrapped
 /// (AES-256-GCM) under a key derived from the passphrase (scrypt). A failed tag is always an error, never a partial value.
 public enum VaultCrypto {
-    /// A new, empty store and its data key.
-    public static func newVault(passphrase: SecretBytes, kdf: VaultKDF = .standard()) throws -> (VaultFile, SymmetricKey) {
+    /// A new, empty store and its data key. `format` names what the file is (a backup's is not a store's: the wrapped key
+    /// authenticates it, so neither opens as the other).
+    public static func newVault(passphrase: SecretBytes, kdf: VaultKDF = .standard(), format: String = VaultFile.formatName) throws -> (VaultFile, SymmetricKey) {
         let dataKey = SymmetricKey(size: .bits256)
-        var file = VaultFile(format: VaultFile.formatName, version: VaultFile.currentVersion,
+        var file = VaultFile(format: format, version: VaultFile.currentVersion,
                              minimumReaderVersion: VaultFile.currentVersion, id: UUID().uuidString.lowercased(),
                              kdf: kdf, wrappedKey: Data(), keyCheck: Data(), entries: [])
         file = try rewrap(file, dataKey: dataKey, passphrase: passphrase, kdf: kdf)
@@ -94,7 +95,7 @@ public enum VaultCrypto {
 
     public static func keyBytes(_ key: SymmetricKey) -> SecretBytes { key.withUnsafeBytes { SecretBytes(copying: $0) } }
 
-    private static func seal<D: DataProtocol>(_ plain: D, key: SymmetricKey, aad: Data) throws -> Data {
+    static func seal<D: DataProtocol>(_ plain: D, key: SymmetricKey, aad: Data) throws -> Data {
         guard let combined = try AES.GCM.seal(plain, using: key, authenticating: aad).combined else {
             throw VaultError(.io, "cannot seal a secret", fix: "re-run")
         }

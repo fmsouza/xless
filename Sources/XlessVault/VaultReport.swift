@@ -3,7 +3,7 @@ import XlessCore
 
 /// What `xless secrets list` and `status` print: names, kinds and metadata, never a value.
 public enum VaultReport {
-    static func day(_ d: Date?) -> String {
+    public static func day(_ d: Date?) -> String {
         guard let d else { return "-" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
