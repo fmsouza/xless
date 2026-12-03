@@ -160,6 +160,7 @@
 + Sources/XlessAppleID/XipDigest.swift
 - Sources/XlessVault/CredentialHelper.swift
 + Sources/XlessVault/CredentialHelperOnWindows.swift
++ Sources/XlessVault/DPAPIStore.swift
 + Sources/XlessVault/HelperJSON.swift
 + Sources/XlessVault/HelperSecretStore.swift
 + Sources/XlessVault/MacKeychain.swift
@@ -179,6 +180,7 @@
 + Sources/XlessVault/VaultSecretStore.swift
 + Sources/XlessVault/VaultStore.swift
 + Sources/XlessVault/VaultUnlock.swift
++ Sources/XlessVault/WindowsUserSecretsOnWindows.swift
 + Sources/XlessStore/DisplayTypes.swift
 + Sources/XlessStore/ImageInfo.swift
 + Sources/XlessStore/Manifest.swift
@@ -220,6 +222,21 @@
 + Sources/XlessAgent/AgentValues.swift
 - Sources/XlessAgent/AgentWire.swift
 - Sources/XlessAgent/SecretPages.swift
++ Sources/XlessMachO/Contents.swift
++ Sources/XlessMachO/DSYM.swift
++ Sources/XlessMachO/DebugMap.swift
++ Sources/XlessMachO/ICNS.swift
++ Sources/XlessMachO/IndirectSymbols.swift
++ Sources/XlessMachO/Linkedit.swift
++ Sources/XlessMachO/MachO.swift
++ Sources/XlessReview/ReviewBundle.swift
++ Sources/XlessReview/ReviewCheck.swift
++ Sources/XlessReview/ReviewOnline.swift
++ Sources/XlessReview/ReviewReport.swift
++ Sources/XlessReview/ReviewRules.swift
++ Sources/XlessReview/ReviewSources.swift
++ Sources/XlessReview/ReviewText.swift
++ Sources/XlessReview/ZipArchive.swift
 + Sources/xless/APIKeys.swift
 + Sources/xless/Account.swift
 + Sources/xless/AppleWeb.swift
@@ -248,6 +265,7 @@
 + Sources/xless/Commands/ProductCommands.swift
 + Sources/xless/Commands/ProfileCommands.swift
 + Sources/xless/Commands/ProvisionCommands.swift
++ Sources/xless/Commands/ReleaseCheckCommand.swift
 + Sources/xless/Commands/ReleaseCommands.swift
 + Sources/xless/Commands/ReportCommands.swift
 + Sources/xless/Commands/ReviewCommands.swift
@@ -441,6 +459,7 @@
 + Tests/XlessAppleIDTests/URLSessionAppleTransportTests.swift
 + Tests/XlessAppleIDTests/XcodeVersionMatchTests.swift
 + Tests/XlessAppleIDTests/XipDigestTests.swift
++ Tests/XlessVaultTests/DPAPIStoreTests.swift
 + Tests/XlessVaultTests/HelperJSONTests.swift
 - Tests/XlessVaultTests/HelperSecretStoreTests.swift
 + Tests/XlessVaultTests/KernelKeyringCacheTests.swift
@@ -454,6 +473,7 @@
 + Tests/XlessVaultTests/VaultReportTests.swift
 + Tests/XlessVaultTests/VaultResolverTests.swift
 + Tests/XlessVaultTests/VaultStoreTests.swift
++ Tests/XlessVaultTests/WindowsUserSecretsTests.swift
 + Tests/XlessStoreTests/Fixtures.swift
 + Tests/XlessStoreTests/ManifestTests.swift
 + Tests/XlessStoreTests/MediaMatchTests.swift
@@ -468,6 +488,14 @@
 + Tests/XlessStoreTests/StorePushProductsTests.swift
 + Tests/XlessStoreTests/StorePushTests.swift
 + Tests/XlessStoreTests/ValidatorTests.swift
++ Tests/XlessReviewTests/FakeApp.swift
++ Tests/XlessReviewTests/FakeImage.swift
++ Tests/XlessReviewTests/FakeZip.swift
++ Tests/XlessReviewTests/ReviewBundleTests.swift
++ Tests/XlessReviewTests/ReviewOnlineTests.swift
++ Tests/XlessReviewTests/ReviewRuleTests.swift
++ Tests/XlessReviewTests/ReviewSourcesTests.swift
++ Tests/XlessReviewTests/ZipArchiveTests.swift
 + Tests/XlessCLITests/APICommandTests.swift
 + Tests/XlessCLITests/APIKeyTests.swift
 + Tests/XlessCLITests/AccountTests.swift

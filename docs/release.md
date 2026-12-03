@@ -8,6 +8,7 @@ xless store validate                          # what a submission needs, offline
 xless store push --dry-run                    # what would change on App Store Connect
 xless store push                              # sends only what differs; asks before deleting anything
 xless run .                                   # build 1.1 (42), upload it, deliver it to TestFlight; ends once it is processed
+xless release check                           # what App Review is likely to reject, in the build and the listing, offline
 xless release submit --release manual --dry-run   # the pre-flight: every problem at once; names the build it would send
 xless release submit --release manual             # the build the testers have
 xless release status                          # waiting for review, in review, approved…
@@ -18,7 +19,8 @@ xless release publish                         # once approved, when you choose
   create 1.1` does it on its own).
 - **The pre-flight.** `release submit` checks first, and sends nothing when something is missing: the listing in
   every locale, screenshots, App Privacy published, a price and territories, the build valid with its export compliance
-  answered, the App Review contact. Run it again after fixing: it resumes where it stopped.
+  answered, the App Review contact, and `xless release check` of the listing and of the build ([release-check.md](release-check.md);
+  `--no-check` leaves it out). Run it again after fixing: it resumes where it stopped.
 - **The build** is the one `--build 1.1+42` names (`xless run` prints the command), else the one attached to the version
   (`xless release attach`), else the one uploaded last from this project, if App Store Connect says that it is the version's
   newest valid build; it is named before anything is sent.

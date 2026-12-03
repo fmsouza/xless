@@ -98,6 +98,9 @@ let package = Package(
             .product(name: "Yams", package: "Yams"),
             .product(name: "Crypto", package: "swift-crypto"),
         ]),
+        // `xless release check` (docs/release-check.md): what in a built app and its listing App Review is likely to send back,
+        // read in Swift (Mach-O, property lists, the .ipa's ZIP) so that it runs on every system xless runs on.
+        .target(name: "XlessReview", dependencies: ["XlessCore", "XlessMachO", "XlessStore", "XlessASC"]),
         // `xless run`: a project's build, sign and upload as processes of their own (containers, or natively), so that the app's
         // build code never runs next to a secret.
         .target(name: "XlessRun", dependencies: [
@@ -107,7 +110,7 @@ let package = Package(
         ]),
         .executableTarget(name: "xless", dependencies: [
             "XlessCore", "XlessTauri", "XlessSDK", "XlessBuild", "XlessAssets", "XlessFinalize", "XlessSign", "XlessASC", "XlessPackage", "XlessIB",
-            "XlessXcode", "XlessReactNative", "XlessCargo", "XlessAppleID", "XlessVault", "XlessAgent", "XlessStore", "XlessRun", "XlessImages", "CXlessProcess",
+            "XlessXcode", "XlessReactNative", "XlessCargo", "XlessAppleID", "XlessVault", "XlessAgent", "XlessStore", "XlessReview", "XlessRun", "XlessImages", "CXlessProcess",
             .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ], linkerSettings: [.unsafeFlags(["-Xlinker", "-adhoc_codesign"], .when(platforms: [.macOS]))]), // the agent knows it by its signature; for Intel the linker makes none by itself
         // Research tool: compares the storyboard compiler with ibtool outputs (scripts/ib-corpus/differential.py).
@@ -165,7 +168,8 @@ let package = Package(
             .product(name: "Crypto", package: "swift-crypto"),
         ]),
         // The CLI's command tree (ArgumentParser's help dump): no option or argument named like a secret.
-        .testTarget(name: "XlessCLITests", dependencies: ["xless", "XlessCore", "XlessASC", "XlessStore", "XlessAppleID", "XlessVault", "XlessAgent", "XlessSign", "XlessRun", .product(name: "Crypto", package: "swift-crypto"), .product(name: "X509", package: "swift-certificates"), .product(name: "SwiftASN1", package: "swift-asn1"), .product(name: "ArgumentParser", package: "swift-argument-parser")]),
+        .testTarget(name: "XlessCLITests", dependencies: ["xless", "XlessCore", "XlessASC", "XlessStore", "XlessReview", "XlessAppleID", "XlessVault", "XlessAgent", "XlessSign", "XlessRun", .product(name: "Crypto", package: "swift-crypto"), .product(name: "X509", package: "swift-certificates"), .product(name: "SwiftASN1", package: "swift-asn1"), .product(name: "ArgumentParser", package: "swift-argument-parser")]),
+        .testTarget(name: "XlessReviewTests", dependencies: ["XlessReview", "XlessStore", "XlessASC", "XlessCore", "XlessMachO", .product(name: "Crypto", package: "swift-crypto")]),
         .testTarget(name: "XlessRunTests", dependencies: ["XlessRun", "XlessImages", "XlessSDK", "XlessCore", "CXlessProcess"]),
         .testTarget(name: "XlessXcodeTests", dependencies: ["XlessXcode", "XlessCore", "XlessTauri", "XlessMachO"], exclude: ["Fixtures"]),
     ]
@@ -176,8 +180,8 @@ let package = Package(
 // `swift build -Xmanifest -DXLESS_WINDOWS_TARGETS` builds the same targets and files on another system.
 #if os(Windows) || XLESS_WINDOWS_TARGETS
 let windowsTargets: Set<String> = [
-    "CXlessProcess", "XlessCore", "XlessASC", "XlessSign", "XlessFIDO", "XlessAppleID", "XlessVault", "XlessStore", "XlessAgent", "xless",
-    "XlessCoreTests", "XlessASCTests", "XlessSignTests", "XlessFIDOTests", "XlessAppleIDTests", "XlessVaultTests", "XlessStoreTests", "XlessCLITests",
+    "CXlessProcess", "XlessCore", "XlessASC", "XlessSign", "XlessFIDO", "XlessAppleID", "XlessVault", "XlessStore", "XlessAgent", "XlessMachO", "XlessReview", "xless",
+    "XlessCoreTests", "XlessASCTests", "XlessSignTests", "XlessFIDOTests", "XlessAppleIDTests", "XlessVaultTests", "XlessStoreTests", "XlessReviewTests", "XlessCLITests",
 ]
 let notOnWindows: [String: [String]] = [
     "XlessCore": [

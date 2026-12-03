@@ -150,9 +150,26 @@ public enum ManifestValidator {
             previewFrames()
             pricing()
             if let privacy = app.privacy { issues += ManifestValidator.privacyIssues(privacy, path: appPath) }
+            reviewCheck()
             if let families = app.accessibility?.values.keys {
                 for family in families.sorted() where !ManifestValidator.deviceFamilies.contains(family) {
                     warn(appPath, "accessibility.\(family) is not a device family xless knows", "use \(oneOf(ManifestValidator.deviceFamilies))")
+                }
+            }
+        }
+
+        /// `reviewCheck.ignore`: each exception names a rule (as `xless release check` prints them) and says why.
+        mutating func reviewCheck() {
+            let name = "name the rule as `xless release check` prints it, e.g. `rule: debug-host`"
+            for (i, ignore) in (app.reviewCheck?.ignore ?? []).enumerated() {
+                guard let rule = ignore.rule?.trimmingCharacters(in: .whitespaces), !rule.isEmpty else {
+                    error(appPath, "reviewCheck.ignore[\(i)] has no rule", name)
+                    continue
+                }
+                if rule.wholeMatch(of: /[a-z0-9]+(-[a-z0-9]+)*/) == nil {
+                    error(appPath, "reviewCheck.ignore \(rule) is not a rule name", name)
+                } else if (ignore.reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty {
+                    error(appPath, "reviewCheck.ignore \(rule) has no reason", "say why the finding does not apply (`reason: …`), for whoever reads app.yml next")
                 }
             }
         }

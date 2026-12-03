@@ -88,6 +88,8 @@ public struct StorePull: Sendable {
         a.contentRights = app.attributes.contentRightsDeclaration
         // App Privacy is read with the Apple ID web session (`store privacy pull`), never with the API key: kept as is.
         a.privacy = old?.privacy
+        // `xless release check`'s exceptions are the project's own: kept as they are.
+        a.reviewCheck = old?.reviewCheck
 
         // App info: the live one for a live version, else the one being edited.
         let infos = try await asc.appInfos(of: app.id)

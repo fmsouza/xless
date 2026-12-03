@@ -15,9 +15,15 @@ public struct VaultStore: Sendable {
 
     public init(location: VaultLocation) { self.location = location }
 
-    #if !os(Windows)
     /// The store, or nil when there is none yet. Its directory and file are checked first.
-    public func read() throws -> VaultFile? {
+    public func read() throws -> VaultFile? { try readData().map(VaultFile.decode) }
+
+    /// The atomic replace. Call with the lock held.
+    func write(_ file: VaultFile) throws { try write(data: try file.encoded()) }
+
+    #if !os(Windows)
+    /// The file's bytes (at most `maximumSize`), or nil when there is none yet. Its directory and file are checked first.
+    func readData() throws -> Data? {
         guard try location.checkDirectory() else { return nil }
         let path = location.file.path
         let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
@@ -48,7 +54,7 @@ public struct VaultStore: Sendable {
             data.append(contentsOf: buffer[0..<n])
             guard data.count <= Self.maximumSize else { throw VaultError.tampered("file larger than \(Self.maximumSize >> 20) MiB") }
         }
-        return try VaultFile.decode(data)
+        return data
     }
     #endif
 
@@ -101,11 +107,10 @@ public struct VaultStore: Sendable {
         return try body()
     }
 
-    /// The atomic replace. Call with the lock held.
-    func write(_ file: VaultFile) throws {
-        let data = try file.encoded()
+    /// Replaces the file with `data` in one step. Call with the lock held.
+    func write(data: Data) throws {
         let dir = location.directory.path
-        let tmp = location.directory.appendingPathComponent(".secrets.vault.\(getpid()).\(UUID().uuidString).tmp").path
+        let tmp = location.directory.appendingPathComponent(".\(location.fileName).\(getpid()).\(UUID().uuidString).tmp").path
         let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else {
             throw VaultError(.io, "cannot create a temporary file in \(dir): \(String(cString: strerror(errno)))", fix: "check disk space and permissions")

@@ -36,7 +36,7 @@ Keep tools that run other people's code (`npm install`, `make`) out of such a sc
 | 10 | A configuration error: `xless.yml`, an overlay |
 | 11–19 | The SDK or a stage of a build ([pipeline.md](pipeline.md#stages)) |
 | 20 | An account command failed ([errors](apple-account.md#errors)), or `store validate` found something |
-| 21, 22 | `release submit`: the pre-flight failed, or the version is in review already. Nothing was sent |
+| 21, 22 | `release submit`: the pre-flight failed, or the version is in review already. Nothing was sent. `release check`: 21, an error (a likely rejection) |
 | 23 | `--no-input`: something would have been asked |
 | 24 | `sign` with `--no-provisioning-updates`: the account lacks something |
 | 25 | `xless upgrade` could not find, check or install the release (nothing was replaced, or the previous xless was put back) |

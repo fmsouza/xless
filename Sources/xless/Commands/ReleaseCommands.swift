@@ -16,12 +16,13 @@ struct ReleaseCommand: AsyncParsableCommand {
         run it again after a failure and it resumes where it stopped.
 
           xless release create 1.2 --app com.example.app
+          xless release check
           xless release submit --build 1.2+42 --release manual --phased
           xless release status
           xless release publish
           xless release phased pause
         """,
-        subcommands: [ReleaseCreateCommand.self, ReleaseAttachCommand.self, ReleaseSubmitCommand.self, ReleaseStatusCommand.self,
+        subcommands: [ReleaseCreateCommand.self, ReleaseAttachCommand.self, ReleaseCheckCommand.self, ReleaseSubmitCommand.self, ReleaseStatusCommand.self,
                       ReleaseCancelCommand.self, ReleasePublishCommand.self, ReleasePhasedCommand.self])
 }
 
@@ -143,9 +144,10 @@ struct ReleaseSubmitCommand: AsyncParsableCommand {
         The pre-flight reads, and reports every missing item at once: the appstore/ manifest valid and pushed (`store \
         push` would send nothing), name, description, keywords and support URL per locale, privacy policy URL, \
         category, content rights, screenshots for the required display types, App Privacy published, a price and \
-        availability, the build valid with export compliance answered, the App Review contact. App Privacy has no \
-        API: it is checked through an Apple ID web session kept by `xless auth login --keep`, else reported as not \
-        checked.
+        availability, the build valid with export compliance answered, the App Review contact, and `xless release \
+        check` of the listing and of the local build when it is the one submitted (--no-check leaves it out). App \
+        Privacy has no API: it is checked through an Apple ID web session kept by `xless auth login --keep`, else \
+        reported as not checked.
 
         Then, sending only what App Store Connect does not have yet: the build (--build), the release (--release \
         manual: `xless release publish` releases it; auto: on approval; a date such as 2026-12-01 or \
@@ -172,6 +174,8 @@ struct ReleaseSubmitCommand: AsyncParsableCommand {
     var phased: Bool?
     @Flag(inversion: .prefixedNo, help: "Submit the manifest's in-app purchases and subscriptions with the version (default).")
     var products = true
+    @Flag(inversion: .prefixedNo, help: "Run `xless release check` in the pre-flight: its errors stop the submission (default).")
+    var check = true
     @Flag(help: "Run the pre-flight and list what would be sent; send nothing.") var dryRun = false
     @OptionGroup var team: TeamOption
     @OptionGroup var output: JSONOption
@@ -192,6 +196,15 @@ struct ReleaseSubmitCommand: AsyncParsableCommand {
                                                phased: phased, manifestDir: manifest, dryRun: dryRun)
         options.products = products
         options.uploaded = { [directory = target.directory] in directory.uploadRecord(platform: $0) }
+        if check {
+            // The listing it reads is the one the pre-flight reads (none when the manifest is of another app or platform).
+            let directory = target.directory
+            options.reviewCheck = { build, platform in
+                var sources = ReleaseCheckCLI.sources(directory, platform: platform)
+                sources.manifestDir = manifest
+                return sources.preflight(submitted: build.map { ($0.appVersion, $0.number) })
+            }
+        }
         if manifest != nil, ManifestReader.read(dir).manifest.app.bundleID == nil {
             options.inheritedBundleID = try target.directory.project()?.bundleID(for: wanted.platform)
         }

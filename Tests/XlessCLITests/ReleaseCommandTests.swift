@@ -7,6 +7,7 @@ import Testing
 import XlessASC
 import XlessCore
 import XlessStore
+import XlessReview
 @testable import xless
 
 /// App Store Connect by "METHOD path" (else, for a GET, by path; 404 when unknown); unrouted writes answer 201 `NEW`.
@@ -85,6 +86,28 @@ private func routes(_ versions: [String], _ extra: [String: (Int, String)] = [:]
     #expect(try ReleaseStatusCommand.parse(dir + ["--platform", "ios"]).target.wanted() == ReleaseWanted(app: "com.example.app", platform: "IOS", version: nil))
     #expect(try ReleaseStatusCommand.parse(dir + ["--app", "com.other.app"]).target.wanted() == ReleaseWanted(app: "com.other.app", platform: nil, version: nil))
     #expect(throws: XlessError.self) { try ReleaseStatusCommand.parse(["--dir", root.appendingPathComponent("none").path]).target.wanted() }
+}
+
+// MARK: check
+
+@Test func checkTakesItsBuildPlatformAndExceptions() throws {
+    #expect(throws: (any Error).self) { try ReleaseCheckCommand.parse(["--ignore", "no-such-rule"]) }
+    #expect(throws: (any Error).self) { try ReleaseCheckCommand.parse(["--platform", "watchos"]) }
+    let c = try ReleaseCheckCommand.parse(["--build", "Hello.ipa", "--ignore", "debug-host", "--ignore", "encryption-key", "--online", "--json"])
+    #expect(c.build == "Hello.ipa" && c.ignore == ["debug-host", "encryption-key"] && c.online && c.output.json)
+    #expect(try ReleaseSubmitCommand.parse(["--no-check"]).check == false)
+    #expect(try ReleaseSubmitCommand.parse([]).check)
+}
+
+@Test func checkLooksForTheBuildOfTheManifestsPlatform() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("xless-check-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("appstore"), withIntermediateDirectories: true)
+    try Data("bundleID: com.example.app\nplatform: MAC_OS\n".utf8).write(to: root.appendingPathComponent("appstore/app.yml"))
+    let dir = try ReleaseCheckCommand.parse(["--dir", root.appendingPathComponent("appstore").path]).directory
+    let sources = ReleaseCheckCLI.sources(dir, platform: nil)
+    #expect(sources.platform == "MAC_OS" && sources.project.standardizedFileURL.path == root.standardizedFileURL.path)
+    #expect(ReleaseCheckCLI.sources(dir, platform: "IOS").platform == "IOS")
 }
 
 // MARK: create, attach

@@ -147,6 +147,20 @@ private func withManifest(_ body: (URL) throws -> Void) throws {
     }
 }
 
+@Test func aReleaseCheckExceptionNamesItsRuleAndReason() throws {
+    try withManifest { dir in
+        try write(completeAppYAML + "reviewCheck:\n  ignore:\n  - rule: debug-host\n    reason: the staging URL is only in the debug menu\n", "app.yml", in: dir)
+        #expect(lines(dir) == [])
+        #expect(ManifestReader.read(dir).manifest.app.reviewCheck?.ignore == [.init(rule: "debug-host", reason: "the staging URL is only in the debug menu")])
+        try write(completeAppYAML + "reviewCheck:\n  ignore:\n  - rule: debug-host\n  - rule: \"\"\n    reason: why\n  - rule: Debug Host\n    reason: why\n", "app.yml", in: dir)
+        #expect(lines(dir) == [
+            "[account] appstore/app.yml: reviewCheck.ignore debug-host has no reason — say why the finding does not apply (`reason: …`), for whoever reads app.yml next",
+            "[account] appstore/app.yml: reviewCheck.ignore[1] has no rule — name the rule as `xless release check` prints it, e.g. `rule: debug-host`",
+            "[account] appstore/app.yml: reviewCheck.ignore Debug Host is not a rule name — name the rule as `xless release check` prints it, e.g. `rule: debug-host`",
+        ])
+    }
+}
+
 @Test func aCustomEulaNeedsItsFile() throws {
     try withManifest { dir in
         try write(completeAppYAML.replacingOccurrences(of: "eula: standard", with: "eula:\n  file: eula.txt\n  territories: all"), "app.yml", in: dir)

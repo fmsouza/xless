@@ -66,7 +66,7 @@ fails, the error says which interface it was and which page to use in a browser 
   `xless lock` ([who may use it, and when it ends](security.md#holding-an-unlock-off-by-default-in-memory)).
 - **Across reboots:** `--keep 3d --across-reboots` also saves the session in the encrypted store, sealed as its other
   entries are. After a reboot, a command that needs the session asks the store's passphrase (or nothing, after
-  `xless unlock`) instead of signing in. Off by default; not with a credential helper or the Keychain
+  `xless unlock`) instead of signing in. Off by default; not with a credential helper, the Keychain or Windows' own key
   ([why](security.md#across-reboots)).
 - **When Apple refuses it early:** how long Apple accepts a session is not documented and not known; xless never takes
   more than Apple's cookie allows. A kept session that Apple refuses is said to be, and the command signs in again: it asks
@@ -142,7 +142,7 @@ the role is shown as unknown unless xless recorded it ([`xless auth api-key`](#x
 
 | Field | What it says |
 |---|---|
-| `store.state` | `unlocked`; `locked` (a command asks the passphrase); `unavailable` (locked, and it cannot be kept unlocked here); `helper` (a credential helper's own lock, named in `detail`); `keychain` (the macOS Keychain's own lock, the keychain named in `detail`); `missing` (no store); `error` (`detail`) |
+| `store.state` | `unlocked`; `locked` (a command asks the passphrase); `unavailable` (locked, and it cannot be kept unlocked here); `helper` (a credential helper's own lock, named in `detail`); `keychain` (the macOS Keychain's own lock, the keychain named in `detail`); `windows` (Windows' own key, the store named in `detail`); `missing` (no store); `error` (`detail`) |
 | `store.backend` | `agent` or `keyring`, when unlocked |
 | `store.expires`, `.remainingSeconds` | until when (absent for a keyring's unlock made by an xless that did not record it) |
 | `store.idleSeconds`, `.idleRemainingSeconds` | in the agent: how long without use ends it, and how much of that is left |
@@ -848,6 +848,7 @@ resource}`, `testers add` `{"results": [{"email", "result": "created" | "added" 
 ```sh
 xless release create 1.2 --app com.example.app            # the App Store version to submit
 xless release attach 1.2+42                                # its build (or submit --build)
+xless release check                                        # what App Review is likely to reject (offline; --online)
 xless release submit --build 1.2+42 --release manual --phased --dry-run
 xless release submit --build 1.2+42 --release manual --phased
 xless release status
@@ -883,6 +884,7 @@ The last step to the App Store, with the App Store Connect API key (`/v1/appStor
   | build, encryption | the build valid, not expired, of the version's string and platform; its export compliance answered |
   | review contact | the App Review contact's name, phone and email; a demo account name when one is required |
   | products | when the manifest lists in-app purchases or subscriptions (and no `--no-products`): each one on App Store Connect, none missing metadata |
+  | review check | `xless release check` of the listing, and of the local build when it is the one submitted: its errors fail, its warnings warn ([release-check.md](release-check.md); `--no-check` leaves it out) |
 
   `--release manual|auto|<date>` and `--phased` are what the submission sets: app.yml's `release` values are not
   compared then. When everything passes, only what App Store Connect does not have yet is sent: the build (below), the release type (`manual`: [`publish`](#xless-release) releases it; `auto`: on
@@ -909,6 +911,10 @@ The last step to the App Store, with the App Store Connect API key (`/v1/appStor
   `{"outcome": "submitted" | "dryRun" | "preflightFailed" | "alreadyInReview", "appID", "bundleID", "platform",
   "version", "versionID", "versionState", "build", "buildID", "buildSource": "named" | "attached" | "lastUpload", "submissionID", "submissionState", "steps", "notes",
   "preflight": {"passed", "checks": [{"name", "status": "ok" | "failed" | "warning" | "skipped", "message", "fix"}]}}`.
+- **`check`** looks for what App Review is likely to reject, in the built app (`--build <.app or .ipa>`, else the project's last
+  build), the `appstore/` listing and, with `--online`, App Store Connect: offline by default, the same on every system. Exit
+  codes: 0 no error, 21 an error, 20 the check could not run; `--json` prints one document. The rules, the exceptions
+  (`--ignore`, app.yml's `reviewCheck`) and what is left to a person: [release-check.md](release-check.md).
 - **`status`** shows the version's state, its release type, its build, its phased release (state, day of 7) and the
   review submissions that hold it, with their items' states. App Review's reasons for a rejection are not in the App
   Store Connect API: status says the version was rejected, and Apple emails the reasons to the account holder and the

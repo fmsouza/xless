@@ -2,7 +2,7 @@
 # `xless secrets …` with `secrets: { backend: helper, helper: pass }` in config.yml, run against the built xless, the
 # shipped xless-credential-pass and a stub `pass` that keeps entries in clear: import, list, status, export, rm,
 # materialize and init work on the helper; unlock/lock say there is nothing to do; passwd is refused; a missing or
-# unsafe helper and a broken setting are errors that say so; the vault is never created.
+# unsafe helper, a broken setting and a system store this system has not are errors that say so; the vault is never created.
 #   Tests/shell/secrets-helper.test.sh     (builds xless with `swift build`; XLESS_BIN=<path> uses that binary)
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -113,10 +113,14 @@ run list; refused "a group-writable helper" "can be written by other users"
 rm "$t/bin/xless-credential-pass"
 run list; refused "a missing helper" "is not on PATH"
 printf 'secrets:\n  backend: wallet\n' > "$config"
-run list; refused "a broken setting" "none of vault, helper and keychain"
+run list; refused "a broken setting" "none of vault, helper, keychain and windows"
 if [[ "$(uname -s)" != Darwin ]]; then   # the Keychain itself: Tests/shell/secrets-keychain.test.sh
   printf 'secrets:\n  backend: keychain\n' > "$config"
   run list; refused "the Keychain off a Mac" "which this system does not have"
   [[ ! -e "$t/home/.local/share/xless/vault/secrets.vault" ]] || fail "a vault was created"
 fi
+# Windows' own store (DPAPI, Credential Manager) off Windows: an error, never another store.
+printf 'secrets:\n  backend: windows\n' > "$config"
+run list; refused "Windows' store off Windows" "which this system does not have"
+[[ ! -e "$t/home/.local/share/xless/vault/secrets.vault" && ! -e "$t/home/.local/share/xless/vault/secrets-windows.vault" ]] || fail "a store was created"
 echo "secrets-helper: ok"
