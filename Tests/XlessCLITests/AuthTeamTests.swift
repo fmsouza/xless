@@ -124,6 +124,7 @@ private func ASCOutputJSON(_ r: AuthStatusReport) throws -> String {
     }
     #expect(text(.init(state: "locked")).contains("xless unlock"))
     #expect(text(.init(state: "helper", detail: "xless-credential-pass")).contains("xless-credential-pass"))
+    #expect(text(.init(state: "keychain", detail: "the login keychain")).contains("kept in the login keychain, which the system locks"))
     #expect(text(.init(state: "error", detail: "cannot read it")).contains("cannot read it"))
     #expect(text(.unlocked(HeldUnlock(backend: .keyring, expires: nil), now: now)).contains("unlocked in the kernel keyring"))
 }

@@ -29,7 +29,7 @@ struct UnlockCommand: ParsableCommand {
     func run() throws {
         try SecretStoreCLI.run {
             guard case .vault(let vault) = try SecretStoreCLI.backend() else {
-                print("the credential helper keeps its own lock (unlock your keyring or agent with its own tools); nothing to do")
+                print(try SecretStoreCLI.ownLock("unlock") ?? "")
                 return
             }
             let hold = try HeldSecrets.settings.get().hold(time, idle: idle, option: "--for", stage: .config)

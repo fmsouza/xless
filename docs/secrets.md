@@ -1,7 +1,8 @@
 # The secret store (`xless secrets`)
 
 On your own machine, xless keeps Apple keys in an encrypted file rather than in plain `.p8` and `.pem` files, or in
-your desktop keyring or pass through a [credential helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers).
+your desktop keyring or pass through a [credential helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers),
+or on a Mac in [the macOS Keychain](#keeping-the-secrets-in-the-macos-keychain).
 When a command needs a secret that the environment does not provide, it reads it from this store. CI keeps using environment
 variables and `_FILE` variables ([signing-and-testflight.md](signing-and-testflight.md#secrets)), and never opens the
 store.
@@ -344,6 +345,60 @@ non-zero.
   to stderr; never print the request back.
 
 `share/xless/credential-helpers/` has the two shipped helpers, in POSIX sh and awk, as examples.
+
+## Keeping the secrets in the macOS Keychain
+
+On a Mac, xless can keep its secrets in your Keychain instead of its own encrypted file: it unlocks with your login, it is
+in the backups you already make, and Keychain Access shows it. xless talks to the Keychain itself (Security.framework):
+there is no helper to install, and no secret is ever on a command line. Choose it in `~/.config/xless/config.yml`:
+
+```yaml
+secrets:
+  backend: keychain     # the login keychain
+```
+
+```yaml
+secrets:
+  backend: keychain
+  keychain: /Users/you/Library/Keychains/xless.keychain-db   # a keychain file of your own (an absolute path)
+```
+
+Each entry is one password item of that keychain: service `xless`, account the entry's name (`ASC_KEY_P8@ABCDE12345`),
+name `xless <NAME>`, kind `xless secret`, and the entry's kind and IDs as JSON in the item's own attribute, so `xless
+secrets list` reads them without reading any secret and without a prompt. A secret can be any bytes.
+
+Every `xless secrets` command works the same with the Keychain, and so does everything that reads or writes secrets
+(`xless ship`, `xless run` and the stage commands, `xless auth api-key create`, `xless certs create`, `xless keys
+create`, `xless provision apply`, `sign bootstrap`, `xless webhooks create`). A few differ:
+
+- `init` creates nothing: it checks that the keychain answers and keeps what it is given (it stores a throwaway entry
+  `xless-store-probe.<random>`, reads it back and removes it). Before Apple creates a key it offers once, the account
+  commands make the same test write, as [with a helper](#when-the-helper-cannot-keep-a-key-apple-offers-once), and the
+  rescue of such a key applies as there.
+- `unlock`, `lock` and `xless unlock` have nothing to do, and `--remember` is ignored: the system locks and unlocks the
+  keychain, and asks for its password when it must. There is nothing for the xless agent to hold.
+- `passwd` is refused: the login keychain's password is your login password; another keychain's is changed in Keychain
+  Access.
+- `xless auth login --across-reboots` is refused ([why](security.md#with-the-macos-keychain)).
+
+**Who may read an item.** A new item may be read by the program that made it only, without a question: the xless you ran.
+`security find-generic-password -w`, Keychain Access, any other program and any other build of xless (after an upgrade,
+or one put in the place of yours) are asked about by the system first, in a window that wants your login password ("Always
+Allow" lets that program read the item from then on). After an upgrade, expect that window once per item the new xless
+reads. What this does not stop, any program of yours running that same xless: [security.md](security.md#with-the-macos-keychain).
+
+**When it is not there.** Over `ssh` without a session of yours on the Mac, or with a locked keychain that cannot show its
+window, a command that needs it stops with an error that says which, and what to do: `security unlock-keychain` (with the
+keychain's path, for another one) first, or `secrets: { backend: vault }`. xless never falls back to another store by
+itself. Elsewhere than on a Mac, `backend: keychain` is an error.
+
+Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. Moving between the
+vault and the Keychain is done entry by entry, as [for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers):
+`xless secrets export` with one backend, `xless secrets import` with the other, then delete the file.
+
+Not there yet: keeping a signing key with its certificate as an *identity* that `codesign` and Xcode could use (xless
+signs with its own signer: [security.md](security.md#with-an-installed-xcode)), and asking for Touch ID or your password
+on every read.
 
 ## The file
 

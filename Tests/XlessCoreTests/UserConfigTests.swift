@@ -28,10 +28,25 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
     #expect(try UserConfig.load(env: env).team == nil)
 }
 
+@Test func aKeychainBackendIsTheLoginKeychainUnlessOneIsNamed() throws {
+    let (env, dir) = try config("secrets:\n  backend: keychain\n")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    #expect(try UserConfig.secretsBackend(env: env) == .keychain(nil))
+    let (named, namedDir) = try config("secrets:\n  backend: keychain\n  keychain: /Users/me/Library/Keychains/xless.keychain-db\n")
+    defer { try? FileManager.default.removeItem(at: namedDir) }
+    #expect(try UserConfig.secretsBackend(env: named) == .keychain("/Users/me/Library/Keychains/xless.keychain-db"))
+}
+
 @Test func aBadSecretsSettingIsAConfigErrorThatNamesTheFix() throws {
     let bad = [
         "secrets: 3\n",
-        "secrets:\n  backend: keychain\n",
+        "secrets:\n  backend: wallet\n",
+        "secrets:\n  backend: keychain\n  keychain: xless.keychain-db\n",
+        "secrets:\n  backend: keychain\n  keychain: \"\"\n",
+        "secrets:\n  backend: keychain\n  keychain: 3\n",
+        "secrets:\n  backend: keychain\n  helper: pass\n",
+        "secrets:\n  backend: vault\n  keychain: /tmp/x.keychain-db\n",
+        "secrets:\n  backend: helper\n  helper: pass\n  keychain: /tmp/x.keychain-db\n",
         "secrets:\n  backend: helper\n",
         "secrets:\n  backend: helper\n  helper: ../../bin/sh\n",
         "secrets:\n  backend: helper\n  helper: /usr/bin/pass\n",

@@ -37,7 +37,7 @@ enum Main {
         if storeOff {
             KernelKeyring.leaveSession()
         } else {
-            // The vault, or the credential helper config.yml names (`secrets.backend`).
+            // The vault, the credential helper or the macOS Keychain, as config.yml says (`secrets.backend`).
             Secrets.install(SecretStoreCLI.fallback)
         }
         do {

@@ -42,6 +42,9 @@ Tauri, Cargo and React Native apps build there too, without Docker, in [a sandbo
 Expo app of a real size with CocoaPods, packages fetched from the network, a universal Tauri app for macOS. Not there: signing with
 an identity of the keychain.
 
+The secrets can be kept in the macOS Keychain instead of xless's own store ([secrets.md](secrets.md#keeping-the-secrets-in-the-macos-keychain)):
+CI tests it against a throw-away keychain file; the login keychain, and an upgrade's question for each item, were not tried in CI.
+
 - CI builds and signs a sample there. An upload to App Store Connect from a Mac has not been recorded.
 - With a security key: tested with a simulated key only ([#199](https://github.com/fmsouza/xless/issues/199)).
 

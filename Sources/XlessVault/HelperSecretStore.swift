@@ -283,20 +283,35 @@ struct HelperLabel: Codable, Equatable {
 public enum ConfiguredSecretStore: Sendable {
     case vault(VaultSecretStore)
     case helper(HelperSecretStore)
+    /// The operating system's own store: the macOS Keychain (`backend: keychain`).
+    case native(NativeSecretStore)
 
     public var store: any SecretStore {
         switch self {
         case .vault(let v): v
         case .helper(let h): h
+        case .native(let n): n
         }
     }
 
-    /// From `$XDG_CONFIG_HOME/xless/config.yml`: the vault at its standard place, or the helper found on PATH.
+    /// From `$XDG_CONFIG_HOME/xless/config.yml`: the vault at its standard place, the helper found on PATH, or the
+    /// macOS Keychain (on a Mac only: elsewhere an error, never another backend).
     public static func load(env: [String: String] = ProcessInfo.processInfo.environment, cache: (any VaultKeyCache)? = KernelKeyringCache(),
                             manner: (any UnlockManner)? = nil, prompter: @escaping () -> (any PassphrasePrompter)?) throws -> ConfiguredSecretStore {
         switch try UserConfig.secretsBackend(env: env) {
         case .vault: .vault(VaultSecretStore(store: VaultStore(location: .standard(env: env)), cache: cache, manner: manner, prompter: prompter))
         case .helper(let name): .helper(HelperSecretStore(helper: try CredentialHelper.find(name: name, env: env), lock: .standard(env: env)))
+        case .keychain(let path): .native(NativeSecretStore(items: try keychain(path: path, env: env), lock: .standard(env: env)))
         }
+    }
+
+    /// The macOS Keychain; elsewhere an error that says what to set instead.
+    static func keychain(path: String?, env: [String: String]) throws -> any NativeCredentialStore {
+        #if os(macOS)
+        return try MacKeychain(path: path)
+        #else
+        throw VaultError(.unsupportedByBackend, "secrets.backend is keychain, the macOS Keychain, which this system does not have (\(UserConfig.file(env: env).path))",
+                         fix: "set `secrets: { backend: vault }` there (xless's encrypted store), or `secrets: { backend: helper, helper: <name> }`")
+        #endif
     }
 }

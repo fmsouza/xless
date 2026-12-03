@@ -73,4 +73,13 @@ public enum VaultReport {
             "Unlocked: up to the helper (its keyring or agent locks and unlocks itself)",
         ].joined(separator: "\n")
     }
+
+    /// `xless secrets status` with the operating system's own store (the macOS Keychain).
+    public static func status(native: NativeSecretStore, catalog: SecretCatalog) -> String {
+        [
+            "Store:    \(native.place), secrets.backend \(native.items.backend) in config.yml",
+            "Entries:  \(catalog.entries.count)",
+            "Unlocked: up to the system (it locks and unlocks \(native.place) itself, and asks when it must)",
+        ].joined(separator: "\n")
+    }
 }
