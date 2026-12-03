@@ -30,6 +30,7 @@ xless ship --platform ios                            # asks the passphrase once,
 | `unlock --remember 30m` | Keeps the store unlocked for that long, or without a duration for the default time: the same as [`xless unlock`](#staying-unlocked). |
 | `lock` | Forgets the store's unlock now (`xless lock` forgets everything held). |
 | `passwd` | Changes the passphrase. |
+| `migrate --to <backend>` | Copies (`--move`: moves) every entry, or those named, to another backend, in memory only: [moving the secrets to another backend](#moving-the-secrets-to-another-backend). |
 
 Kinds: `asc-api-key` (an App Store Connect API key: `.p8`, key ID and issuer ID required), `signing-key` (an RSA
 private key PEM from `xless sign bootstrap` or `xless certs create`), `auth-key` (an APNs, Sign in with Apple, DeviceCheck or MusicKit `.p8`),
@@ -275,8 +276,7 @@ Every `xless secrets` command works the same with a helper, and so does everythi
 (`xless ship`, `xless run`, `xless auth api-key create`, `xless certs create`, `xless keys create`, `xless provision`,
 `sign bootstrap`). A few have nothing to do: `init` checks that the helper answers, `unlock` and `lock` leave locking
 to the keyring (`xless unlock` too), `--remember` is ignored, and `passwd` is refused (change the keyring's or the GnuPG key's password with
-their own tools). Moving from the vault to a helper is done entry by entry: `xless secrets export <name> --out <file>`
-with `backend: vault`, then `xless secrets import <name> --file <file> …` with `backend: helper`, then delete the file.
+their own tools). To move what the vault holds to the helper, or back: [`xless secrets migrate --to helper:<name>`](#moving-the-secrets-to-another-backend).
 
 What xless does to keep the helper honest: it runs only `xless-credential-<name>` from an absolute directory on PATH,
 and refuses it when the file, the directory it is in, or the PATH directory it was found in can be written by the group
@@ -395,9 +395,8 @@ window, a command that needs it stops with an error that says which, and what to
 keychain's path, for another one) first, or `secrets: { backend: vault }`. xless never falls back to another store by
 itself. Elsewhere than on a Mac, `backend: keychain` is an error.
 
-Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. Moving between the
-vault and the Keychain is done entry by entry, as [for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers):
-`xless secrets export` with one backend, `xless secrets import` with the other, then delete the file.
+Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. To move what the vault
+holds into the Keychain, or back: [`xless secrets migrate --to keychain`](#moving-the-secrets-to-another-backend).
 
 Not there yet: keeping a signing key with its certificate as an *identity* that `codesign` and Xcode could use (xless
 signs with its own signer: [security.md](security.md#with-an-installed-xcode)), and asking for Touch ID or your password
@@ -433,10 +432,9 @@ Every `xless secrets` command works the same, and so does every account command 
 - `xless auth login --across-reboots` is refused ([why](security.md#with-windows-own-key)).
 
 **Before your Windows password is reset** by an administrator, or with a reset disk (rather than changed by you, with the old
-one), take your secrets out: such a reset makes Windows lose the keys DPAPI sealed for you, and with them this store. `xless
-secrets export` each entry first, or keep the store in the vault (`backend: vault`) until then. Moving between backends is entry by
-entry, [as for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers); `xless secrets migrate`
-([#223](https://github.com/fmsouza/xless/issues/223)) is planned.
+one), take your secrets out: such a reset makes Windows lose the keys DPAPI sealed for you, and with them this store. Move them
+to the vault first ([`xless secrets migrate --to vault --move`](#moving-the-secrets-to-another-backend), after `xless secrets
+init` if there is no vault yet), and back once the password is set.
 
 **When it is not there.** Over OpenSSH (a network logon, whose session has no credentials for Credential Manager), in a service or
 a task that runs without your profile, or with a roaming profile whose key is not on this computer, a command that needs the key
@@ -513,10 +511,50 @@ nothing to install or put on PATH, no size limit, encrypted on the bus, and the 
 Secret Service cannot reach but libsecret can (KWallet before 5.97 has no Secret Service), and the vault (the default) on a
 server, in a container, or where you build code you do not trust natively ([security.md](security.md#with-the-secret-service)).
 
-Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. Moving between the vault
-and the keyring is done entry by entry, as [for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers).
+Two xless commands writing at once take turns under the vault's writers' lock file, as with a helper. To move what the vault holds
+into the keyring, or back: [`xless secrets migrate --to secret-service`](#moving-the-secrets-to-another-backend).
 What this protects against, and what it does not: [security.md](security.md#with-the-secret-service). Tested against GNOME
 Keyring; KWallet and KeePassXC speak the same protocol, and have not been tried ([systems.md](systems.md#linux)).
+
+## Moving the secrets to another backend
+
+`xless secrets migrate` moves what one backend holds to another in one step, either way: from the vault to the Keychain on a
+new laptop, back to the vault for a headless machine, from a credential helper to a built-in backend.
+
+```sh
+xless secrets migrate --to keychain --dry-run    # what would be copied, skipped and in conflict; nothing read or asked
+xless secrets migrate --to keychain --move       # from config.yml's backend; asks the vault's passphrase once
+xless secrets migrate --from helper:pass --to vault ASC_KEY_P8@ABCDE12345   # copies only that entry
+```
+
+A backend is `vault`, `helper:<name>`, `keychain` (`keychain:<path>` for a keychain file), `windows` or `secret-service`
+(`secret-service:<collection>`); `--from` is config.yml's `secrets.backend` by default. A bare `keychain` or `secret-service`
+is the one config.yml sets up, when it names that backend (its keychain file, its collection, `allow-plain`). The vault has to
+exist first (`xless secrets init`); the other backends need nothing.
+
+- **In memory only.** Each entry is read from the source and written to the target inside the one xless process: never
+  through a file, an argument or an environment variable. The source is unlocked once (one passphrase for the vault), the
+  target once.
+- **Every field.** The value byte for byte, and the name, kind, team, key ID, issuer ID, certificate ID, certificate type,
+  role, services, creation and expiry dates. Into the vault, each entry is sealed with all its fields, as `import` seals it.
+- **Checked before anything is removed.** The target is test-written first (a throwaway entry stored, read back and removed,
+  as before Apple creates a key). After the copy, the target is listed again and every entry is read back from it and compared,
+  value and fields. Only then, with `--move` (the default is a copy: the source untouched), is it removed from the source, and
+  only if the source still holds what was copied. Before a move between two backends other than the vault, xless also checks
+  that they are two stores (an entry written to the target must not show in the source): `backend: helper, helper: secret-tool`
+  and `backend: secret-service` keep the same items, and moving between them would remove the only copy. That is refused.
+- **Conflicts.** An entry the target has already is left as it is and named, unless it is the same (kind, fields and value):
+  then there is nothing to copy, and `--move` removes it from the source. `--replace` overwrites the target's, and says which.
+- **Safe to run again.** Stopped at any point (Ctrl-C, a keyring that went away), the same command goes on where it stopped:
+  what was copied is found the same. An entry is never in neither store.
+- **What does not move.** The saved Apple ID session (`xless-apple-session`) is kept by the vault only: it stays where it is,
+  and you sign in again with `xless auth login` once the other backend is in use. An entry the target cannot hold (a value
+  that is not text, for a credential helper) is named and left in the source. The command then ends with an error, as it
+  does for a conflict, so a script sees that not everything moved.
+- **Afterwards** it offers to set `secrets.backend` in config.yml to the target (on a terminal; otherwise it prints the line
+  to set), and forgets the vault's unlock if the vault was the source, as `xless secrets lock` does.
+- `--no-input` (and CI): whatever either side would ask (the vault's passphrase, a locked keyring's window) is refused with
+  exit code 23. `--dry-run` asks nothing.
 
 ## The file
 

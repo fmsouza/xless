@@ -103,3 +103,61 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
     #expect(!SecretsBackend.isValidHelperName("a/b"))
     #expect(!SecretsBackend.isValidHelperName(String(repeating: "a", count: 65)))
 }
+
+@Test func migrateNamesEveryBackend() throws {
+    let vault = SecretsBackend.vault
+    #expect(try SecretsBackend.named("vault", configured: vault) == .vault)
+    #expect(try SecretsBackend.named("helper:pass", configured: vault) == .helper("pass"))
+    #expect(try SecretsBackend.named("keychain", configured: vault) == .keychain(nil))
+    #expect(try SecretsBackend.named("keychain:/Users/me/x.keychain-db", configured: vault) == .keychain("/Users/me/x.keychain-db"))
+    #expect(try SecretsBackend.named("windows", configured: vault) == .windows)
+    #expect(try SecretsBackend.named("secret-service", configured: vault) == .secretService(collection: nil, allowPlain: false))
+    #expect(try SecretsBackend.named("secret-service:Work keys", configured: vault) == .secretService(collection: "Work keys", allowPlain: false))
+    for backend: SecretsBackend in [.vault, .helper("pass"), .keychain(nil), .keychain("/k.keychain-db"), .windows,
+                                    .secretService(collection: nil, allowPlain: false), .secretService(collection: "Work", allowPlain: false)] {
+        #expect(try SecretsBackend.named(backend.name, configured: .vault) == backend, "\(backend.name)")
+    }
+}
+
+@Test func aBareSystemBackendTakesConfigYmlsSettingsForIt() throws {
+    #expect(try SecretsBackend.named("keychain", configured: .keychain("/k.keychain-db")) == .keychain("/k.keychain-db"))
+    let service = SecretsBackend.secretService(collection: "Work", allowPlain: true)
+    #expect(try SecretsBackend.named("secret-service", configured: service) == service)
+    #expect(try SecretsBackend.named("secret-service:Other", configured: service) == .secretService(collection: "Other", allowPlain: true))
+    #expect(try SecretsBackend.named("keychain", configured: service) == .keychain(nil))
+}
+
+@Test func aBackendNameThatIsNoneIsRefusedWithTheList() throws {
+    for text in ["", "wallet", "helper", "helper:", "helper:a/b", "keychain:relative", "secret-service:", "vault:x", "windows:x", "Vault"] {
+        do {
+            _ = try SecretsBackend.named(text, configured: .vault)
+            Issue.record("\(text) was taken")
+        } catch let e as XlessError {
+            #expect(e.fix.contains("helper:<name>"), "\(text): \(e.fix)")
+        }
+    }
+}
+
+@Test func theLineToSetInConfigYmlReadsBackAsTheSameBackend() throws {
+    #expect(SecretsBackend.helper("pass").configLine == "secrets: { backend: helper, helper: pass }")
+    #expect(SecretsBackend.keychain("/Users/me/My Keys.keychain-db").configLine == "secrets: { backend: keychain, keychain: \"/Users/me/My Keys.keychain-db\" }")
+    for backend: SecretsBackend in [.vault, .helper("1password.cli_2"), .keychain(nil), .keychain("/Users/me/My \"Keys\".keychain-db"), .windows,
+                                    .secretService(collection: "true", allowPlain: true), .secretService(collection: "Work: keys", allowPlain: false),
+                                    .secretService(collection: nil, allowPlain: false)] {
+        let (env, dir) = try config(backend.configLine + "\n")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(try UserConfig.secretsBackend(env: env) == backend, "\(backend.configLine)")
+    }
+}
+
+@Test func settingTheSecretsBackendKeepsTheRestOfConfigYml() throws {
+    let (env, dir) = try config("team: ABCDE12345\nunlock: { keep: never }\nsecrets:\n  backend: helper\n  helper: pass\n")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for backend: SecretsBackend in [.keychain("/k.keychain-db"), .secretService(collection: "Work", allowPlain: true), .windows,
+                                    .secretService(collection: nil, allowPlain: false), .helper("pass"), .keychain(nil), .vault] {
+        try UserConfig.setSecretsBackend(backend, env: env)
+        #expect(try UserConfig.secretsBackend(env: env) == backend)
+        #expect(try UserConfig.load(env: env).team == "ABCDE12345")
+        #expect(try String(contentsOf: UserConfig.file(env: env), encoding: .utf8).contains("keep: never"))
+    }
+}

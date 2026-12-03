@@ -6,15 +6,25 @@ import Testing
 /// An operating system's credential store in memory, the way the Keychain (`MacKeychain`) behaves: named items with a
 /// description and a value, an add that replaces in place, and failures on demand.
 final class FakeNativeStore: NativeCredentialStore, @unchecked Sendable {
-    let place = "the fake keychain"
-    let backend = "keychain"
+    let place: String
+    let backend: String
     private let lock = NSLock()
+
+    /// - Parameter backend: which system store it stands for ("keychain", "windows", "secret-service").
+    init(backend: String = "keychain") {
+        self.backend = backend
+        place = "the fake \(backend)"
+    }
     private var stored: [String: (description: String, value: [UInt8])] = [:]
     /// Items of other programs, or of no valid xless name: listed by `items()` only when xless's own would be.
     var listedCount = 0
     var writes = 0
+    /// Values read.
+    var reads = 0
     var failWrite = false
     var failRemove = false
+    /// How many more writes succeed before the store fails (an interruption); nil: no limit.
+    var writesAllowed: Int? = nil
     /// What a read gives back instead of the value (a store that mangles it).
     var readBack: [UInt8]? = nil
 
@@ -34,6 +44,7 @@ final class FakeNativeStore: NativeCredentialStore, @unchecked Sendable {
 
     func value(of name: String) throws -> SecretBytes? {
         try lock.withLock {
+            reads += 1
             guard let item = stored[name] else { return nil }
             if let readBack { return SecretBytes(copying: readBack) }
             return SecretBytes(copying: item.value)
@@ -43,6 +54,10 @@ final class FakeNativeStore: NativeCredentialStore, @unchecked Sendable {
     func write(_ name: String, description: String, value: SecretBytes) throws {
         try lock.withLock {
             writes += 1
+            if let allowed = writesAllowed {
+                guard allowed > 0 else { throw VaultError(.nativeStore, "\(place) went away before \(name)", fix: "run it again") }
+                writesAllowed = allowed - 1
+            }
             if failWrite { throw VaultError(.nativeStore, "\(place) refused to keep \(name)", fix: "unlock it") }
             stored[name] = (description, value.withUnsafeBytes { Array($0) })
         }

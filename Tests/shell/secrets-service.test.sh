@@ -5,7 +5,8 @@
 # xless reads what secret-tool stored the way the secret-tool credential helper does (so both decrypt the session's
 # secrets alike); a value larger than secret-tool's 8 KiB; unlock/lock say there is nothing to do; passwd is refused;
 # a locked keyring with --no-input, or with no display, stops with exit 23; no session bus is an error that names the vault;
-# no vault is ever made.
+# `secrets migrate` moves out to a helper and back (a value it cannot carry stays) and refuses a move to the secret-tool
+# helper, which keeps the same items; no vault is ever made.
 #   Tests/shell/secrets-service.test.sh     (builds xless with `swift build`; XLESS_BIN=<path> uses that binary)
 # Needs dbus-run-session and dbus-send (dbus), gnome-keyring-daemon (gnome-keyring) and secret-tool (libsecret-tools);
 # without them it skips, unless XLESS_TEST_SECRET_SERVICE=1 (CI) makes that a failure.
@@ -37,7 +38,7 @@ if [[ -z "${XLESS_TEST_IN_BUS:-}" ]]; then
   # The bus, the keyring and everything they start see this test's HOME and runtime directory only.
   code=0
   env -i PATH="/usr/bin:/bin:/usr/sbin:/sbin" HOME="$t/home" XDG_RUNTIME_DIR="$t/run" LANG=C.UTF-8 \
-    XLESS_TEST_IN_BUS=1 XLESS_BIN="$x" T="$t" dbus-run-session -- bash "$0" || code=$?
+    XLESS_TEST_IN_BUS=1 XLESS_BIN="$x" XLESS_REPO="$repo" T="$t" dbus-run-session -- bash "$0" || code=$?
   [[ $code == 0 ]] || fail "inside the test's session bus (exit $code)"
   echo "PASS: secrets-service"
   exit 0
@@ -119,6 +120,48 @@ run secrets rm XLESS_DEMO_PASSWORD --yes; ok rm
 run secrets list; ok "list after rm"
 if grep -q XLESS_DEMO_PASSWORD "$t/out"; then fail "rm left the entry: $(cat "$t/out")"; fi
 [[ -z "$(secret-tool search --all application xless xless-name XLESS_DEMO_PASSWORD 2>/dev/null)" ]] || fail "rm left the item in the keyring"
+
+# `xless secrets migrate` with the keyring on either side (helpers on PATH: the shipped secret-tool one, and one that keeps
+# its credentials in files).
+mkdir -p "$t/bin"; chmod 755 "$t/bin"
+install -m 755 "$XLESS_REPO/scripts/credential-helpers/xless-credential-secret-tool" "$t/bin/"
+cat > "$t/bin/xless-credential-files" <<'H'
+#!/bin/sh
+d="$HOME/creds"; mkdir -p "$d"
+key() { printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_'; }
+case "$1" in
+store) json=$(cat); url=$(printf '%s' "$json" | sed -n 's/^{"ServerURL":"\([^"]*\)".*/\1/p'); printf '%s' "$json" > "$d/$(key "$url")" ;;
+get) url=$(cat); f="$d/$(key "$url")"; if [ -f "$f" ]; then cat "$f"; else echo "credentials not found in native keychain"; exit 1; fi ;;
+erase) url=$(cat); rm -f "$d/$(key "$url")" ;;
+list) printf '{'; sep=''
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    url=$(sed -n 's/^{"ServerURL":"\([^"]*\)".*/\1/p' "$f"); user=$(sed -n 's/.*"Username":"\(.*\)","Secret":".*/\1/p' "$f")
+    printf '%s"%s":"%s"' "$sep" "$url" "$user"; sep=','
+  done; printf '}' ;;
+esac
+H
+chmod 755 "$t/bin/xless-credential-files"
+migrate() { code=0; timeout 120 env -i HOME="$t/home" PATH="$t/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$t/run" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+  "$x" secrets migrate --no-input "$@" >"$t/out" 2>"$t/err" </dev/null || code=$?; }
+# The secret-tool helper keeps the same items: a move between the two is refused, and nothing is lost.
+migrate --to helper:secret-tool --move
+refused "a move between two names of one keyring" "are the same store"
+[[ "$(secret-tool search --all application xless 2>/dev/null | grep -ac '^label = ')" == 3 ]] || fail "the refused move changed the keyring: $(secret-tool search --all application xless 2>/dev/null | grep -a "^label")"
+# To the file helper: the large binary value stays in the keyring (a helper carries text only), the rest moves.
+migrate --to helper:files --move
+refused "a move that leaves the binary value" "XLESS_WEBHOOK_SECRET"
+says "the move" "copied XLESS_DIST_KEY@ABCDE12345"
+[[ "$(secret-tool search --all application xless 2>/dev/null | grep -a '^label = ')" == "label = xless XLESS_WEBHOOK_SECRET "* ]] || fail "the keyring after the move: $(secret-tool search --all application xless 2>/dev/null | grep -a "^label")"
+# And back into the keyring: every entry as it was.
+migrate --from helper:files --to secret-service --move; ok "the move back into the keyring"
+[[ -z "$(ls -A "$t/home/creds")" ]] || fail "the file helper still holds: $(ls -A "$t/home/creds")"
+run secrets list; ok "list after the moves"
+says "list after the moves" "^XLESS_DIST_KEY@ABCDE12345 *generic *ABCDE12345"
+says "list after the moves" "^XLESS_HELPER_PASSWORD *password"
+run secrets export XLESS_DIST_KEY@ABCDE12345 --out "$t/moved"; ok "export the moved key"
+cmp -s "$t/dist.pem" "$t/moved" || fail "the key moved back and forth differs"
+no_vault
 
 # A locked keyring: the keyring's window is not asked for with --no-input, nor without a display; exit 23 either way.
 login="$(dbus-send --session --print-reply --dest=org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service.ReadAlias string:default | sed -n 's/.*object path "\(.*\)"/\1/p')"

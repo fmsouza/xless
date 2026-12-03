@@ -2,7 +2,8 @@
 # On a Mac, `xless secrets …` with `secrets: { backend: keychain }` in config.yml, against a throwaway keychain file (made,
 # unlocked and deleted here with `security`): init's test write (store, read back, remove), import, list, status, export,
 # materialize and rm work on the Keychain; each entry is one generic-password item of service `xless`; unlock/lock say
-# there is nothing to do; passwd is refused; a keychain that is not there is an error that names the fix; no vault is made.
+# there is nothing to do; passwd is refused; `secrets migrate` moves out to a helper and back; a keychain that is not there
+# is an error that names the fix; no vault is made.
 #   Tests/shell/secrets-keychain.test.sh     (builds xless with `swift build`; XLESS_BIN=<path> uses that binary)
 set -euo pipefail
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -78,6 +79,36 @@ run secrets rm XLESS_DEMO_PASSWORD --yes; ok rm
 run secrets list; ok "list after rm"
 if grep -q XLESS_DEMO_PASSWORD "$t/out"; then fail "rm left the entry: $(cat "$t/out")"; fi
 security find-generic-password -s xless -a XLESS_DEMO_PASSWORD "$kc" >/dev/null 2>&1 && fail "rm left the item in the keychain"
+
+# `xless secrets migrate` out of the keychain (the bare name is config.yml's keychain file) to a helper that keeps its
+# credentials in files, and back: the key and its IDs as they were.
+mkdir -p "$t/bin"; chmod 755 "$t/bin"
+cat > "$t/bin/xless-credential-files" <<'H'
+#!/bin/sh
+d="$HOME/creds"; mkdir -p "$d"
+key() { printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_'; }
+case "$1" in
+store) json=$(cat); url=$(printf '%s' "$json" | sed -n 's/^{"ServerURL":"\([^"]*\)".*/\1/p'); printf '%s' "$json" > "$d/$(key "$url")" ;;
+get) url=$(cat); f="$d/$(key "$url")"; if [ -f "$f" ]; then cat "$f"; else echo "credentials not found in native keychain"; exit 1; fi ;;
+erase) url=$(cat); rm -f "$d/$(key "$url")" ;;
+list) printf '{'; sep=''
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    url=$(sed -n 's/^{"ServerURL":"\([^"]*\)".*/\1/p' "$f"); user=$(sed -n 's/.*"Username":"\(.*\)","Secret":".*/\1/p' "$f")
+    printf '%s"%s":"%s"' "$sep" "$url" "$user"; sep=','
+  done; printf '}' ;;
+esac
+H
+chmod 755 "$t/bin/xless-credential-files"
+migrate() { code=0; perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 120 \
+  env -i HOME="$t/home" PATH="$t/bin:/usr/bin:/bin:/usr/sbin:/sbin" XDG_RUNTIME_DIR="$t/run" "$x" secrets migrate --no-input "$@" >"$t/out" 2>"$t/err" </dev/null || code=$?; }
+migrate --to helper:files --move; ok "the move out of the keychain"
+says "the move out of the keychain" "copied XLESS_DIST_KEY@ABCDE12345"
+security find-generic-password -s xless "$kc" >/dev/null 2>&1 && fail "the move left an item in the keychain"
+migrate --from helper:files --to keychain --move; ok "the move back into the keychain"
+run secrets list; ok "list after the moves"; says "list after the moves" "^XLESS_DIST_KEY@ABCDE12345 *generic *ABCDE12345"
+run secrets export XLESS_DIST_KEY@ABCDE12345 --out "$t/moved"; ok "export the moved key"
+cmp -s "$t/dist.pem" "$t/moved" || fail "the key moved back and forth differs"
 
 # A keychain that is not there: an error that says so, never another store.
 printf 'secrets:\n  backend: keychain\n  keychain: %s/missing.keychain-db\n' "$t" > "$config"

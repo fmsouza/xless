@@ -142,6 +142,7 @@ ASKS = {
     "inspect": "--config %T/tauri.yml", "tauri inspect": "--config %T/tauri.yml", "package": "--project %T/app --platform macos",
     "sign bootstrap": "--type developer-id",
     "secrets init": "", "secrets import": "OTHER --file %T/secret", "secrets import-env": "%T/testflight.env", "secrets export": "NOTE --out %T/new", "secrets rm": "NOTE", "secrets passwd": "",
+    "secrets migrate": "NOTE --to helper:keep",
     "secrets unlock": "--remember 1h", "unlock": "", "session": "-- true", "secrets materialize": "sign=XLESS_DIST_KEY --allow-disk",
     "live-check": "",
     # a confirmation
@@ -203,10 +204,24 @@ esac
 """)
 os.chmod(t + "/docker/docker", 0o755)
 
+# A credential helper that keeps what it is given (in files), for `secrets migrate`: its test write passes, then the vault asks.
+os.mkdir(t + "/keep", 0o755)
+write(t + "/keep/xless-credential-keep", r"""#!/bin/sh
+d="$HOME/kept"; mkdir -p "$d"
+key() { printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_'; }
+case "$1" in
+store) json=$(cat); url=$(printf '%s' "$json" | sed -n 's/^{"ServerURL":"\([^"]*\)".*/\1/p'); printf '%s' "$json" > "$d/$(key "$url")" ;;
+get) url=$(cat); f="$d/$(key "$url")"; if [ -f "$f" ]; then cat "$f"; else echo "credentials not found in native keychain"; exit 1; fi ;;
+erase) url=$(cat); rm -f "$d/$(key "$url")" ;;
+list) echo '{}' ;;
+esac
+""")
+os.chmod(t + "/keep/xless-credential-keep", 0o755)
+
 # The environment of some: another (empty) store, where the question is about what is not there yet.
 EMPTY = {"XDG_DATA_HOME": t + "/empty"}
 MORE = {"live-check": {"XLESS_LIVE_APPLE": "1"}, "secrets init": {"XDG_DATA_HOME": t + "/none"},
-        "clean": {"PATH": t + "/docker:" + env["PATH"]},
+        "clean": {"PATH": t + "/docker:" + env["PATH"]}, "secrets migrate": {"PATH": t + "/keep:" + env["PATH"]},
         **{c: EMPTY for c in ("auth api-key create", "auth api-key import")}}
 
 # Those that never ask for anything.
