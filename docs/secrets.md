@@ -31,6 +31,8 @@ xless ship --platform ios                            # asks the passphrase once,
 | `lock` | Forgets the store's unlock now (`xless lock` forgets everything held). |
 | `passwd` | Changes the passphrase. |
 | `migrate --to <backend>` | Copies (`--move`: moves) every entry, or those named, to another backend, in memory only: [moving the secrets to another backend](#moving-the-secrets-to-another-backend). |
+| `backup --out <file>` | Writes every entry, or those named, to one new file sealed with a passphrase of its own; `--check <file>` checks one, `--list <file>` lists one without its passphrase: [backing up the store](#backing-up-the-store). |
+| `restore <file>` | Puts a backup's entries, or those named, back into the store (`--to`: another backend): [backing up the store](#backing-up-the-store). |
 
 Kinds: `asc-api-key` (an App Store Connect API key: `.p8`, key ID and issuer ID required), `signing-key` (an RSA
 private key PEM from `xless sign bootstrap` or `xless certs create`), `auth-key` (an APNs, Sign in with Apple, DeviceCheck or MusicKit `.p8`),
@@ -555,6 +557,52 @@ exist first (`xless secrets init`); the other backends need nothing.
   to set), and forgets the vault's unlock if the vault was the source, as `xless secrets lock` does.
 - `--no-input` (and CI): whatever either side would ask (the vault's passphrase, a locked keyring's window) is refused with
   exit code 23. `--dry-run` asks nothing.
+
+## Backing up the store
+
+The store holds keys that cannot be downloaded again: Apple offers an API key's or an auth key's `.p8` once, and a
+certificate is of no use without the private key xless made for it. Losing them means revoking and creating them again, and
+provisioning the apps that use them again. `xless secrets backup` writes them to one file that opens anywhere with a
+passphrase of its own; `xless secrets restore` puts them back, into the same backend or another.
+
+```sh
+xless secrets backup --out /media/usb/xless-2026-12.xlbackup   # every entry; asks the store's passphrase, then a new one twice
+xless secrets backup --check /media/usb/xless-2026-12.xlbackup # asks the backup's passphrase, checks every seal, lists the entries
+xless secrets backup --list /media/usb/xless-2026-12.xlbackup  # the same list, without the passphrase and unchecked
+xless secrets restore /media/usb/xless-2026-12.xlbackup --dry-run
+xless secrets restore /media/usb/xless-2026-12.xlbackup        # into config.yml's backend (--to <backend> for another)
+```
+
+- **What is in it.** Every entry of config.yml's backend (`--from <backend>` for another, with the names `migrate` takes),
+  or those named: each value byte for byte, with its name, kind, team, key ID, issuer ID, certificate ID, certificate type,
+  role, services, creation and expiry dates. The backup also records when it was made, by which xless, from which backend,
+  and how many entries it holds. The saved Apple ID session (`xless-apple-session`) is left out: it is short-lived and tied
+  to the machine; sign in again after a restore.
+- **Its own passphrase,** asked twice on the terminal (at least 8 characters), not the store's: a backup must open without
+  the machine, the keychain or the Windows account it came from. It cannot be recovered; keep it apart from the file.
+- **The vault's format and cryptography:** each entry sealed with AES-256-GCM under a random data key, every field
+  authenticated with it, the data key wrapped under a key derived from the passphrase by scrypt (N = 2^17, r = 8, p = 1).
+  Beyond what the vault checks, the backup authenticates its list of entries (how many, in which order, each one's seal) and
+  when, by which xless and from where it was made: an entry removed, added, swapped from another backup or reordered, a
+  changed field or a truncated file makes the whole backup fail to open, with an error, and nothing is restored from it.
+- **The file** is new: an existing file, or a link, at `--out` is refused before anything is asked, and nothing is written
+  through a link. It is mode 0600 (on Windows, an access list that names only you). It is read back once written.
+- **Restoring** opens the whole backup and checks every seal before anything is written; then each entry is copied as
+  [`migrate`](#moving-the-secrets-to-another-backend) copies it (one write, under the target's own lock), then read back
+  from the target and compared. An entry the target has already is left as it is, and named, unless it is the same (kind, fields and value);
+  `--replace` overwrites it, and says which. An entry the target cannot hold (a value that is not text, for a credential
+  helper) is named and left out. Anything left out makes the command end with an error. `--dry-run` opens and checks the
+  backup, lists what would be restored, skipped and in conflict, and writes nothing (the target is not unlocked).
+  `helper:secret-tool` and `secret-service` keep the same keyring items: restoring into either writes those.
+- **Expiry and revocation.** `--check`, `--list` and `restore` name the entries past their recorded expiry. A key revoked at
+  Apple since the backup was made is of no use restored: `xless auth api-key list`, `xless certs list` and `xless keys list`
+  show what Apple still has.
+- **An old backup keeps every key it holds alive** for whoever has the file and its passphrase, as long as Apple accepts the
+  key ([security.md](security.md#backups)). Keep backups off the machine, and destroy the old ones once their keys are revoked
+  or replaced.
+- An xless older than a backup's format refuses it with an error that says to upgrade. A backup's passphrase is always
+  typed: with `--no-input` both commands are refused with exit code 23 before anything is read or asked, and without a
+  terminal (CI) with an error that says so. `--list` asks nothing.
 
 ## The file
 

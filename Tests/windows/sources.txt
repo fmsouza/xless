@@ -168,6 +168,7 @@
 + Sources/XlessVault/HelperSecretStore.swift
 + Sources/XlessVault/MacKeychain.swift
 + Sources/XlessVault/NativeSecretStore.swift
++ Sources/XlessVault/SecretBackup.swift
 + Sources/XlessVault/SecretServiceSession.swift
 + Sources/XlessVault/SecretServiceStore.swift
 + Sources/XlessVault/SecretStore.swift
@@ -276,6 +277,7 @@
 + Sources/xless/Commands/ReportCommands.swift
 + Sources/xless/Commands/ReviewCommands.swift
 - Sources/xless/Commands/SDKCommands.swift
++ Sources/xless/Commands/SecretsBackupCommand.swift
 + Sources/xless/Commands/SecretsCommands.swift
 - Sources/xless/Commands/SecretsImportEnvCommand.swift
 - Sources/xless/Commands/SecretsMaterializeCommand.swift
@@ -475,6 +477,7 @@
 + Tests/XlessVaultTests/KernelKeyringCacheTests.swift
 + Tests/XlessVaultTests/MacKeychainTests.swift
 + Tests/XlessVaultTests/NativeSecretStoreTests.swift
++ Tests/XlessVaultTests/SecretBackupTests.swift
 + Tests/XlessVaultTests/SecretMigrationTests.swift
 + Tests/XlessVaultTests/SecretServiceSessionTests.swift
 + Tests/XlessVaultTests/SecretServiceStoreTests.swift
