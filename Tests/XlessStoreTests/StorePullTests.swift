@@ -339,7 +339,8 @@ let today = ISO8601DateFormatter().date(from: "2026-11-23T12:00:00Z")!
     // The original upload (bigger than Apple's re-encoded copy), recorded in the lock by an earlier push.
     let original = homePNG + Data(repeating: 7, count: 100)
     try write(original, "en-US/screenshots/APP_IPHONE_67/01-my-home.png", in: dir)
-    try write("primaryLocale: en-US\nreview:\n  demoAccount:\n    passwordSecret: MY_DEMO\nprivacy:\n  collectsData: false\n", "app.yml", in: dir)
+    try write("primaryLocale: en-US\nreview:\n  demoAccount:\n    passwordSecret: MY_DEMO\nprivacy:\n  collectsData: false\n"
+              + "reviewCheck:\n  ignore:\n  - rule: debug-host\n    reason: only in the debug menu\n", "app.yml", in: dir)
     try write("# keep me\n", "README.md", in: dir)
     try write(try MediaLock(files: ["en-US/screenshots/APP_IPHONE_67/01-my-home.png": .init(md5: MD5Hex.of(original), appleChecksum: "apple-home")]).render(),
               MediaLock.fileName, in: dir)
@@ -352,6 +353,7 @@ let today = ISO8601DateFormatter().date(from: "2026-11-23T12:00:00Z")!
     #expect(MediaLock.read(dir).files["en-US/screenshots/APP_IPHONE_67/01-home.png"]?.md5 == MD5Hex.of(original))
     let app = try #require(read("app.yml", in: dir))
     #expect(app.contains("passwordSecret: MY_DEMO") && app.contains("privacy:\n  collectsData: false\n"), "pull keeps the App Privacy answers (read with the web session only)")
+    #expect(app.contains("reviewCheck:\n  ignore:\n  - rule: debug-host\n    reason: only in the debug menu\n"), "and the release check's exceptions (local only)")
     #expect(read("README.md", in: dir) == "# keep me\n")
 }
 

@@ -19,7 +19,7 @@ fi
 guard=()
 if [[ "$(uname)" == Darwin ]]; then guard=(sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny network-outbound (literal "/private/var/run/mDNSResponder"))'); fi
 ${guard[@]+"${guard[@]}"} python3 -I - "$x" "$t" "$repo" <<'PY'
-import concurrent.futures, json, os, plistlib, pty, re, select, shlex, signal, socket, subprocess, sys, time, zipfile
+import concurrent.futures, json, os, plistlib, pty, re, select, shlex, signal, socket, struct, subprocess, sys, time, zipfile
 
 if sys.platform == "darwin":
     with socket.create_server(("127.0.0.1", 0)) as here:
@@ -107,6 +107,11 @@ os.makedirs(t + "/appstore/en-US")
 write(t + "/appstore/app.yml", "bundleID: com.example.app\nprivacy: { collectsData: false }\n")
 for name, text in (("name", "App"), ("description", "An app."), ("keywords", "app"), ("support_url", "https://example.com")):
     write(f"{t}/appstore/en-US/{name}.txt", text + "\n")
+# An app's .ipa for `release check --online`: its Info.plist, and an executable that is a Mach-O header alone.
+with zipfile.ZipFile(t + "/Hello.ipa", "w", zipfile.ZIP_DEFLATED) as ipa:
+    ipa.writestr("Payload/Hello.app/Info.plist", plistlib.dumps({"CFBundleExecutable": "Hello", "CFBundleIdentifier": "com.example.app",
+                                                                  "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1"}))
+    ipa.writestr("Payload/Hello.app/Hello", struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 2, 0, 0, 0, 0))
 write(t + "/tauri/app/package.json", '{"name": "app", "version": "1.0.0"}')
 write(t + "/tauri/app/src-tauri/tauri.conf.json", '{"productName": "App", "version": "1.0.0", "identifier": "com.example.app"}')
 os.mkdir(t + "/config/xless", 0o700)
@@ -158,7 +163,7 @@ ASKS = {
     "testflight builds add": "1.0+1 --group Group", "testflight builds remove": "1.0+1 --group Group", "testflight whats-new show": "1.0+1", "testflight whats-new set": "1.0+1 --text New",
     "testflight beta-info show": A, "testflight beta-info set": A + " --description Text", "testflight beta-review submit": "1.0+1", "testflight beta-review status": "1.0+1",
     "testflight public-link show": "Group " + A, "testflight public-link enable": "Group " + A, "testflight public-link disable": "Group " + A,
-    "release create": f"1.0 {A} --platform ios", "release attach": f"1.0+1 {A} --platform ios", "release submit": A, "release status": A, "release cancel": A, "release publish": A,
+    "release check": "--online --dir %T/none --build %T/Hello.ipa", "release create": f"1.0 {A} --platform ios", "release attach": f"1.0+1 {A} --platform ios", "release submit": A, "release status": A, "release cancel": A, "release publish": A,
     "release phased pause": A, "release phased resume": A, "release phased complete": A,
     "iap list": A, "iap show": "product " + A, "iap price-points": "product " + A,
     "subscriptions list": A, "subscriptions show": "product " + A, "subscriptions price-points": "product " + A,
