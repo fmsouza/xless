@@ -53,6 +53,11 @@ build there, so most of the package is left out.
 - Nothing starts a program there: `scripts/windows-package.py` refuses an `xless.exe` that imports what could.
 - `Tests/windows/*.ps1` are the tests that need a machine to throw away: they set who writes crash dumps, trust an authority, install xless and
   make a secret store, all for the user who runs them. Only CI runs them.
+- `no-dump.test.ps1` has a control for each kind of crash (fault, Swift's trap, abort): the same crash without a secret must leave a dump
+  with the secret in it. Windows' error reporting once wrote none of one on CI (#212), so a control is tried three times before the test
+  fails, and says what the probe and Windows' event log said of each that left none. Each crash has a dump folder of its own, and every
+  folder is looked at again at the end: a dump that comes late is still counted. `Tests/shell/windows-no-dump.test.sh` pins this on
+  every system.
 
 ### The Windows zip
 
