@@ -16,7 +16,8 @@ public struct NativeItem: Sendable, Equatable {
 }
 
 /// An operating system's own store of secrets, which xless talks to in-process (no helper program): the macOS Keychain
-/// (`MacKeychain`). Windows' Credential Manager (#221) and the Secret Service (#222) are meant to be further ones.
+/// (`MacKeychain`), and Windows' DPAPI with Credential Manager (`DPAPIStore`). The Secret Service (#222) is meant to be
+/// a further one.
 ///
 /// It keeps named items, each with a value and a description that is not secret, and only xless's own (the
 /// implementation marks them, say with a service `xless`). `NativeSecretStore` makes a `SecretStore` of it: names,
@@ -39,6 +40,24 @@ public protocol NativeCredentialStore: Sendable {
     func remove(_ name: String) throws
     /// How to remove the item `name` by hand (for an error about an item xless cannot use).
     func howToRemove(_ name: String) -> String
+    /// Makes sure that `description` is what was stored with the value of `name`, before its IDs are used on their own
+    /// (`SecretStore.authenticate`): for a store that keeps descriptions itself, as xless's file of `DPAPIStore` does.
+    /// Where the system keeps them (the Keychain), nothing.
+    func authenticate(_ name: String, description: String) throws
+    /// Who locks and unlocks it, for `xless secrets status` ("the system locks and unlocks it itself, and asks when it must").
+    var unlocking: String { get }
+    /// What `xless secrets passwd` says instead: where its password is changed.
+    var passwordChange: String { get }
+}
+
+extension NativeCredentialStore {
+    public func authenticate(_ name: String, description: String) throws {}
+
+    public var unlocking: String { "the system locks and unlocks \(place) itself, and asks when it must" }
+
+    public var passwordChange: String {
+        "a keychain's password is the system's: the login keychain's is your login password (System Settings), another one's is changed in Keychain Access"
+    }
 }
 
 /// The secrets kept by an operating system's own store (`NativeCredentialStore`), as a `SecretStore`.
@@ -82,7 +101,10 @@ public final class NativeSecretStore: SecretStore, @unchecked Sendable {
     /// Nothing to unlock: the system asks for itself.
     public func unlock(_ catalog: SecretCatalog, remember: SecretHold?, reason: String) throws {}
 
-    public func authenticate(_ entry: VaultEntry, in catalog: SecretCatalog, reason: String) throws {}
+    /// The system's store keeps the description with the value; xless's own file (`DPAPIStore`) authenticates it.
+    public func authenticate(_ entry: VaultEntry, in catalog: SecretCatalog, reason: String) throws {
+        try items.authenticate(entry.name, description: HelperLabel(kind: entry.kind, metadata: entry.metadata).encoded())
+    }
 
     public func secret(_ entry: VaultEntry, in catalog: SecretCatalog, reason: String) throws -> SecretBytes {
         SecretScope.enter() // before the value is in memory

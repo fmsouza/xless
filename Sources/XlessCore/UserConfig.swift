@@ -2,14 +2,16 @@ import Foundation
 import Yams
 
 /// Where the secrets live: `secrets: { backend: vault }` (the encrypted store, the default),
-/// `secrets: { backend: helper, helper: <name> }` (the external credential helper `xless-credential-<name>` on PATH) or
+/// `secrets: { backend: helper, helper: <name> }` (the external credential helper `xless-credential-<name>` on PATH),
 /// `secrets: { backend: keychain }` (the macOS Keychain: the login keychain, or the keychain file `keychain: <path>`
-/// names).
+/// names) or `secrets: { backend: windows }` (Windows: xless's file, its key sealed by DPAPI in Credential Manager).
 public enum SecretsBackend: Sendable, Equatable {
     case vault
     case helper(String)
     /// The macOS Keychain; the path of a keychain file, nil for the login keychain.
     case keychain(String?)
+    /// Windows' DPAPI, with the key in Credential Manager.
+    case windows
 
     /// Lower-case letters, digits and `. _ -`, starting with a letter or digit, at most 64 characters: a name, never a
     /// path (`pass`, `secret-tool`).
@@ -17,7 +19,7 @@ public enum SecretsBackend: Sendable, Equatable {
         name.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,63}/) != nil
     }
 
-    static let example = "secrets: { backend: helper, helper: pass } (or backend: keychain on a Mac, or backend: vault, the default)"
+    static let example = "secrets: { backend: helper, helper: pass } (or backend: keychain on a Mac, backend: windows on Windows, or backend: vault, the default)"
 
     /// The `secrets` value of config.yml (nil: not set).
     static func parse(_ value: Any?, file: String) throws -> SecretsBackend {
@@ -35,6 +37,8 @@ public enum SecretsBackend: Sendable, Equatable {
         switch backend {
         case "vault":
             return .vault
+        case "windows":
+            return .windows
         case "keychain":
             guard let value = map["keychain"] else { return .keychain(nil) }
             guard let path = value as? String, path.hasPrefix("/"), !path.contains("\0") else {
@@ -48,7 +52,7 @@ public enum SecretsBackend: Sendable, Equatable {
             }
             return .helper(name)
         default:
-            throw bad("`secrets.backend` \(backend) is none of vault, helper and keychain")
+            throw bad("`secrets.backend` \(backend) is none of vault, helper, keychain and windows")
         }
     }
 }

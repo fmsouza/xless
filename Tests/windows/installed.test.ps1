@@ -196,6 +196,56 @@ Assert 'it is listed, without its value' ($LASTEXITCODE -eq 0 -and $listed.Conta
 $said = $passphrase | & $xless secrets export MADE_UP --out $taken --no-input 2>&1 | Out-String
 Assert 'a passphrase is not read from standard input' ($LASTEXITCODE -ne 0 -and -not (Test-Path -LiteralPath $taken)) "$LASTEXITCODE $said"
 
+# The store with Windows' own key (secrets: { backend: windows }), in directories of the test's: nothing is asked, the store's key is the
+# credential xless:vault-data-key of Credential Manager (the user's real one: this machine is thrown away), and without it nothing opens.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class XlessCredentials {
+    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
+    [DllImport("advapi32")] static extern void CredFree(IntPtr buffer);
+    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CredDeleteW(string target, int type, int flags);
+    public static bool Exists(string target) { IntPtr found; if (!CredReadW(target, 1, 0, out found)) return false; CredFree(found); return true; }
+    public static void Delete(string target) { CredDeleteW(target, 1, 0); }
+}
+'@
+$target = 'xless:vault-data-key'
+Assert 'Credential Manager has no xless key yet' (-not [XlessCredentials]::Exists($target))
+$own = Join-Path ([IO.Path]::GetTempPath()) "xless-own-$([Guid]::NewGuid().ToString('N'))"
+$env:XDG_CONFIG_HOME = Join-Path $own 'config'
+$env:XDG_DATA_HOME = Join-Path $own 'data'
+New-Item -ItemType Directory -Path (Join-Path $env:XDG_CONFIG_HOME 'xless') | Out-Null
+[IO.File]::WriteAllText((Join-Path $env:XDG_CONFIG_HOME 'xless\config.yml'), "secrets:`n  backend: windows`n")
+try {
+    $made = Invoke-Asked 'secrets init' @()
+    Assert 'with backend: windows, init makes the store without a question' ($made.code -eq 0 -and -not $made.shown.Contains('passphrase')) "$($made.code) $($made.shown)"
+    Assert 'its key is in Credential Manager' ([XlessCredentials]::Exists($target))
+    $store = Join-Path $env:XDG_DATA_HOME 'xless\vault\secrets-windows.vault'
+    Assert 'its file is there' (Test-Path -LiteralPath $store) $store
+    $acl = Get-Acl -LiteralPath $store
+    Assert 'and is the user''s only' ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $me -and @($acl.Access).Count -eq 1) $acl.Sddl
+    [IO.File]::WriteAllText($given, $value)
+    $imported = Invoke-Asked "secrets import MADE_UP --kind generic --file `"$given`"" @(, @('Delete', 'y'))
+    Assert 'a secret is imported, no passphrase asked' ($imported.code -eq 0 -and $imported.asked -and -not $imported.shown.Contains('passphrase')) "$($imported.code) $($imported.shown)"
+    $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($store))
+    Assert 'the file has the entry, not its value' ($text.Contains('MADE_UP') -and -not $text.Contains($value))
+    $said = & $xless secrets export MADE_UP --out $taken --no-input 2>&1 | Out-String
+    Assert 'it is exported with nothing to type' ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($taken) -eq $value) "$LASTEXITCODE $said"
+    Remove-Item -LiteralPath $taken
+    $listed = & $xless secrets status 2>&1 | Out-String
+    Assert 'status names Credential Manager' ($LASTEXITCODE -eq 0 -and $listed.Contains('Credential Manager') -and $listed.Contains('Entries:  1')) $listed
+    $said = & $xless secrets passwd 2>&1 | Out-String
+    Assert 'passwd is refused' ($LASTEXITCODE -ne 0 -and $said.Contains('Windows password')) $said
+    [XlessCredentials]::Delete($target)
+    $said = & $xless secrets export MADE_UP --out $taken --no-input 2>&1 | Out-String
+    Assert 'without its key nothing opens, and it says why' ($LASTEXITCODE -ne 0 -and $said.Contains($target) -and -not (Test-Path -LiteralPath $taken) -and -not $said.Contains($value)) "$LASTEXITCODE $said"
+} finally {
+    [XlessCredentials]::Delete($target)
+    Remove-Item Env:XDG_CONFIG_HOME, Env:XDG_DATA_HOME
+    Remove-Item -LiteralPath $own -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # Whose output nobody reads any more ends as any program does, without a fault.
 foreach ($arguments in 'build', 'secrets list') {
     $code = [XlessConsole]::Unread("`"$xless`" $arguments")

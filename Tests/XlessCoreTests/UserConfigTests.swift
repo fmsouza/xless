@@ -37,6 +37,12 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
     #expect(try UserConfig.secretsBackend(env: named) == .keychain("/Users/me/Library/Keychains/xless.keychain-db"))
 }
 
+@Test func aWindowsBackendIsDPAPIWithCredentialManager() throws {
+    let (env, dir) = try config("secrets:\n  backend: windows\n")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    #expect(try UserConfig.secretsBackend(env: env) == .windows)
+}
+
 @Test func aBadSecretsSettingIsAConfigErrorThatNamesTheFix() throws {
     let bad = [
         "secrets: 3\n",
@@ -53,6 +59,8 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
         "secrets:\n  backend: helper\n  helper: Pass\n",
         "secrets:\n  backend: vault\n  helper: pass\n",
         "secrets:\n  backend: helper\n  helper: pass\n  timeout: 3\n",
+        "secrets:\n  backend: windows\n  helper: pass\n",
+        "secrets:\n  backend: windows\n  keychain: /tmp/x.keychain-db\n",
     ]
     for text in bad {
         let (env, dir) = try config(text)

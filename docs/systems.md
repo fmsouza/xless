@@ -55,6 +55,11 @@ keeping anything unlocked, credential helpers, `secrets materialize` and `import
 (`--config`). Each says so and what to do instead: [native-install.md](native-install.md#windows). What holds of xless's security
 there: [security.md](security.md#windows).
 
+The secrets can be kept with a key that Windows seals for you (DPAPI, in Credential Manager) instead of a passphrase
+([secrets.md](secrets.md#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager)): CI tests DPAPI and Credential
+Manager themselves, and the installed xless with that store on a runner's account; OpenSSH, a roaming profile and a password reset
+were not tried.
+
 Planned: builds started from Windows that run in WSL 2 ([#200](https://github.com/fmsouza/xless/issues/200)).
 
 ## WSL 2

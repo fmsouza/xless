@@ -199,6 +199,27 @@ void xless_interrupt_end(void);
 /// As if one were typed.
 void xless_interrupt_raise(void);
 
+// --- The user's own secrets: DPAPI and Credential Manager ---
+
+/// `length` bytes sealed by DPAPI for the user of this process (CryptProtectData, no UI), with `entropy` and `description`;
+/// the seal into `*out` (`*out_length` bytes), to give back with `xless_secret_free`. 0, or the Windows error.
+unsigned long xless_dpapi_protect(const void *bytes, size_t length, const void *entropy, size_t entropy_length, const wchar_t *description,
+                                  void **out, size_t *out_length);
+/// What `xless_dpapi_protect` sealed with the same `entropy` (CryptUnprotectData, no UI), into `*out` the same way. 0, or the Windows error.
+unsigned long xless_dpapi_unprotect(const void *sealed, size_t length, const void *entropy, size_t entropy_length, void **out, size_t *out_length);
+/// Zeroes `length` bytes of what one of these functions gave, and gives it back.
+void xless_secret_free(void *bytes, size_t length);
+
+/// Writes the generic credential `target` of this user, kept on this computer (CredWriteW, CRED_PERSIST_LOCAL_MACHINE), with `user`,
+/// `comment` and the blob `bytes`; one that is there is replaced. 0, or the Windows error.
+unsigned long xless_credential_write(const wchar_t *target, const wchar_t *user, const wchar_t *comment, const void *bytes, size_t length);
+/// Reads the generic credential `target` (CredReadW): its user name into `user` (`user_length` units, NUL-terminated; "" when it has
+/// none) and its blob into `*out` (`*out_length` bytes), to give back with `xless_secret_free`. 0; ERROR_NOT_FOUND when there is none;
+/// ERROR_INSUFFICIENT_BUFFER when the user name does not fit; or the Windows error.
+unsigned long xless_credential_read(const wchar_t *target, wchar_t *user, size_t user_length, void **out, size_t *out_length);
+/// Removes the generic credential `target` (CredDeleteW). 0, ERROR_NOT_FOUND when there is none, or the Windows error.
+unsigned long xless_credential_delete(const wchar_t *target);
+
 // --- HTTP ---
 
 enum xless_http_proxy { XLESS_HTTP_PROXY_SYSTEM = 0, XLESS_HTTP_PROXY_NONE, XLESS_HTTP_PROXY_NAMED };
