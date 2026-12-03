@@ -23,6 +23,8 @@ The [README](../README.md) says what xless is and how to install it. These are t
   `xless store validate` and `xless store push`.
 - [testflight.md](testflight.md): invite internal and external testers.
 - [release.md](release.md): the submission to App Review, and the release.
+- [release-check.md](release-check.md): `xless release check`, what in a build and its listing App Review is likely to
+  reject, and its rules.
 
 <a id="installing-and-images"></a>
 ## Build

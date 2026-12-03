@@ -59,7 +59,7 @@ private struct WindowsSources {
 @Test func everySourceFileOfAWindowsTargetIsListed() throws {
     let sources = try WindowsSources()
     let targets = try WindowsSources.targets()
-    #expect(targets.count == 17)
+    #expect(targets.count == 20)
     let there = Set(try targets.flatMap(WindowsSources.files))
     let listed = sources.built.union(sources.left)
     #expect(there.subtracting(listed).sorted() == [], "say in Tests/windows/sources.txt whether Windows builds these (`+`) or not (`-`, and in Package.swift's notOnWindows)")

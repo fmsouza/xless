@@ -262,6 +262,27 @@ private func submitUploaded(_ t: RoutedTransport, _ record: UploadRecord.Found, 
     #expect(writes(t).isEmpty)
 }
 
+@Test func theReviewCheckRunsWithThePreflightAndItsErrorsStopTheSubmission() async throws {
+    let asked = Notes()
+    func run(_ status: PreflightCheck.Status, dryRun: Bool = false) async throws -> (ReleaseSubmission.Outcome, RoutedTransport) {
+        let t = RoutedTransport(releaseApp())
+        var request = ReleaseSubmission.Request(app: fakeASCApp, platform: "IOS", version: releaseVersion, build: .version("1.1", number: "42"), dryRun: dryRun, today: today)
+        request.reviewCheck = { build, platform in
+            asked.say("\(build?.name ?? "none") \(platform)")
+            return [PreflightCheck("review check", status, "other-platforms [2.3.10] appstore/en-US/description.txt: names Android", fix: "leave it out")]
+        }
+        return (try await ReleaseSubmission(resources: resources(t)).run(request), t)
+    }
+    let (failed, t) = try await run(.failed)
+    #expect(asked.lines == ["1.1+42 IOS"])
+    #expect(failed.outcome == .preflightFailed && writes(t).isEmpty)
+    #expect(failed.preflight?.failures.map(\.name) == ["review check"])
+    let (dry, _) = try await run(.failed, dryRun: true)
+    #expect(dry.outcome == .preflightFailed && dry.preflight?.text.contains("FAIL  review check") == true)
+    let (warned, _) = try await run(.warning)
+    #expect(warned.outcome == .submitted)
+}
+
 @Test func aDraftOfAnotherVersionIsRefused() async throws {
     var routes = releaseApp()
     routes["/v1/reviewSubmissions"] = (200, list([draftSubmission]))

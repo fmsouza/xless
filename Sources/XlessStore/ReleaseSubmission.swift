@@ -27,6 +27,9 @@ public struct ReleaseSubmission: Sendable {
         public var today: Date
         /// Send the manifest's in-app purchases and subscriptions with the version (`--no-products`: false).
         public var products: Bool
+        /// `xless release check` (XlessReview), given the build the submission carries and the platform: its lines join
+        /// the pre-flight's, and a failed one stops the submission like any other. nil: `--no-check`.
+        public var reviewCheck: (@Sendable (ASCBuildDetail?, String) async -> [PreflightCheck])?
 
         public init(app: ASCApp, platform: String, version: ASCAppStoreVersion, build: BuildReference? = nil, uploaded: UploadRecord.Found = .none,
                     release: ReleaseChoice? = nil, phased: Bool? = nil, manifestDir: URL? = nil, inheritedBundleID: String? = nil, dryRun: Bool = false, today: Date = Date(),
@@ -144,9 +147,10 @@ public struct ReleaseSubmission: Sendable {
         }
         if build != nil { out.buildSource = r.build != nil ? .named : attachedID != nil ? .attached : .lastUpload }
 
-        let report = try await preflight.run(ReleasePreflight.Input(
+        var report = try await preflight.run(ReleasePreflight.Input(
             app: r.app, platform: r.platform, version: v, build: build, manifestDir: r.manifestDir, inheritedBundleID: r.inheritedBundleID,
             overridesReleaseType: r.release != nil, overridesPhased: r.phased != nil, today: r.today, products: r.products))
+        if let check = r.reviewCheck { report.checks += await check(build, r.platform) }
         out.preflight = report
         guard report.passed else {
             out.outcome = .preflightFailed

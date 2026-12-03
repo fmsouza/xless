@@ -132,6 +132,9 @@ privacy:                             # App Privacy (`xless store privacy pull` w
       purposes: [APP_FUNCTIONALITY]  # Apple's purpose IDs
       linkedToYou: true              # linked to the user's identity
       tracking: false                # used to track the user
+reviewCheck:                         # `xless release check`'s exceptions, each with why (kept by pull: release-check.md)
+  ignore:
+    - { rule: debug-host, reason: the staging URL is only in the debug menu }
 ```
 
 `ageRating`, `encryption` and `accessibility` are written with Apple's attribute names as they are, so questions Apple

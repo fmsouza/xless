@@ -152,14 +152,18 @@ struct ReleaseCLI {
         var today = Date()
         /// Send the manifest's in-app purchases and subscriptions with the version.
         var products = true
+        /// `xless release check` in the pre-flight; nil: `--no-check`.
+        var reviewCheck: (@Sendable (ASCBuildDetail?, String) async -> [PreflightCheck])?
     }
 
     /// What to print and the exit code (0, 21 or 22).
     func submit(_ wanted: ReleaseWanted, options o: SubmitOptions, privacy: (any PrivacyRemote)? = nil) async throws -> (text: String, exit: Int32) {
         let t = try await target(wanted, prefer: { VersionState.editable.contains($0.state) || $0.state == VersionState.readyForReview })
-        let outcome = try await ReleaseSubmission(resources: resources, privacy: privacy, say: say).run(.init(
+        var request = ReleaseSubmission.Request(
             app: t.app, platform: t.platform, version: t.version, build: o.build, uploaded: o.build == nil ? o.uploaded(t.platform) : .none, release: o.release, phased: o.phased,
-            manifestDir: o.manifestDir, inheritedBundleID: o.inheritedBundleID, dryRun: o.dryRun, today: o.today, products: o.products))
+            manifestDir: o.manifestDir, inheritedBundleID: o.inheritedBundleID, dryRun: o.dryRun, today: o.today, products: o.products)
+        request.reviewCheck = o.reviewCheck
+        let outcome = try await ReleaseSubmission(resources: resources, privacy: privacy, say: say).run(request)
         for note in outcome.notes { say("note: \(note)") }
         let exit: Int32 = switch outcome.outcome {
         case .submitted, .dryRun: 0

@@ -252,6 +252,21 @@ public struct AppYAML: Codable, Sendable, Equatable {
         public init(collectsData: Bool? = nil, data: [DataUsage]? = nil) { self.collectsData = collectsData; self.data = data }
     }
 
+    /// `xless release check`'s exceptions: findings of these rules are listed as ignored, with the reason, and do not
+    /// stop `release submit`. Kept in app.yml only (App Store Connect has no such thing; `store pull` keeps it).
+    public struct ReviewCheck: Codable, Sendable, Equatable {
+        public struct Ignore: Codable, Sendable, Equatable {
+            /// The rule's name as `xless release check` prints it (`debug-host`).
+            public var rule: String?
+            /// Why its findings do not apply to this app.
+            public var reason: String?
+            public init(rule: String? = nil, reason: String? = nil) { self.rule = rule; self.reason = reason }
+        }
+
+        public var ignore: [Ignore]?
+        public init(ignore: [Ignore]? = nil) { self.ignore = ignore }
+    }
+
     public struct Availability: Codable, Sendable, Equatable {
         public var territories: StoreTerritories?
         public var newTerritories: Bool?
@@ -283,13 +298,14 @@ public struct AppYAML: Codable, Sendable, Equatable {
     public var privacy: Privacy?
     /// App preview (path relative to the manifest directory) → the frame shown as its poster, `HH:MM:SS:FF`.
     public var previewFrames: SortedMap<String>?
+    public var reviewCheck: ReviewCheck?
 
     public init() {}
 
     /// The keys `AppYAML` models, in the order `pull` writes them.
     public static let keys = ["bundleID", "sku", "platform", "primaryLocale", "version", "copyright", "contentRights", "categories",
                               "ageRating", "release", "review", "encryption", "encryptionDocument", "accessibility", "eula", "pricing",
-                              "availability", "privacy", "previewFrames"]
+                              "availability", "privacy", "previewFrames", "reviewCheck"]
 }
 
 /// A string-keyed map written with its keys sorted, so a pulled `app.yml` is stable from one pull to the next.
