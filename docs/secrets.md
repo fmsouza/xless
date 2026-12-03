@@ -2,7 +2,8 @@
 
 On your own machine, xless keeps Apple keys in an encrypted file rather than in plain `.p8` and `.pem` files, or in
 your desktop keyring or pass through a [credential helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers),
-or on a Mac in [the macOS Keychain](#keeping-the-secrets-in-the-macos-keychain).
+or on a Mac in [the macOS Keychain](#keeping-the-secrets-in-the-macos-keychain), or on Windows with [a key that Windows
+keeps for you](#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager).
 When a command needs a secret that the environment does not provide, it reads it from this store. CI keeps using environment
 variables and `_FILE` variables ([signing-and-testflight.md](signing-and-testflight.md#secrets)), and never opens the
 store.
@@ -400,6 +401,53 @@ Not there yet: keeping a signing key with its certificate as an *identity* that 
 signs with its own signer: [security.md](security.md#with-an-installed-xcode)), and asking for Touch ID or your password
 on every read.
 
+## Keeping the secrets with Windows' own key (DPAPI and Credential Manager)
+
+On Windows the vault asks its passphrase in every command: nothing keeps it unlocked there ([security.md](security.md#windows)).
+Instead, xless can keep its secrets in a file whose key Windows seals for your account, and opens for you while you are signed
+in: no passphrase, no question. Choose it in `%LOCALAPPDATA%\xless\config.yml` (`%XDG_CONFIG_HOME%\xless\config.yml` when that is set):
+
+```yaml
+secrets:
+  backend: windows
+```
+
+- **The file** is `%LOCALAPPDATA%\xless\vault\secrets-windows.vault`, beside the vault's, as private as it is. Its entries are
+  sealed as the vault's are (AES-256-GCM, the name, kind and IDs authenticated with the secret), under a random 256-bit key.
+  There is no limit on an entry's size.
+- **The key** is sealed by Windows' DPAPI for your account (bound to the store's ID) and kept as one generic credential of
+  Credential Manager, `xless:vault-data-key`, whose user name is the store's ID. You see it in Control Panel → Credential
+  Manager → Windows Credentials. xless calls Windows itself; no program is started, and no secret is on a command line, in the
+  environment or in a file in clear.
+
+Every `xless secrets` command works the same, and so does every account command that reads or writes keys. A few differ:
+
+- `init` makes the store: it stores a throwaway entry `xless-store-probe.<random>`, reads it back and removes it, and the first
+  entry kept makes the key and the file. Before Apple creates a key it offers once, the account commands make the same test write,
+  as [with a helper](#when-the-helper-cannot-keep-a-key-apple-offers-once), and the rescue of such a key applies as there.
+- `unlock`, `lock` and `xless unlock` have nothing to do, and `--remember` is ignored: the key is opened for each command and
+  forgotten at its end; nothing is held between commands.
+- `passwd` is refused: the key goes with your Windows password. Change that as usual (Ctrl+Alt+Del, Change a password).
+- `xless auth login --across-reboots` is refused ([why](security.md#with-windows-own-key)).
+
+**Before your Windows password is reset** by an administrator, or with a reset disk (rather than changed by you, with the old
+one), take your secrets out: such a reset makes Windows lose the keys DPAPI sealed for you, and with them this store. `xless
+secrets export` each entry first, or keep the store in the vault (`backend: vault`) until then. Moving between backends is entry by
+entry, [as for a helper](#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers); `xless secrets migrate`
+([#223](https://github.com/fmsouza/xless/issues/223)) is planned.
+
+**When it is not there.** Over OpenSSH (a network logon, whose session has no credentials for Credential Manager), in a service or
+a task that runs without your profile, or with a roaming profile whose key is not on this computer, a command that needs the key
+stops with an error that says which, and what to do: run xless where you signed in to Windows, or `secrets: { backend: vault }`.
+xless never falls back to another store by itself. Elsewhere than on Windows, `backend: windows` is an error.
+
+**What does not belong together is refused, never repaired:** a file whose key is not in Credential Manager (removed, or another
+Windows account or computer), a key in Credential Manager without its file (xless does not make a new store over it, or that
+store's secrets would be lost: put the file back, or remove the credential if its store is gone for good), a key of another store.
+
+What this protects against, and what it does not: [security.md](security.md#with-windows-own-key). Not there yet: Windows
+Hello before the key is opened, the counterpart of Touch ID.
+
 ## The file
 
 The store is `$XDG_DATA_HOME/xless/vault/secrets.vault` (`~/.local/share/xless/vault/secrets.vault` by default), in a
@@ -418,7 +466,7 @@ file.
 
 On Windows the store is `%LOCALAPPDATA%\xless\vault\secrets.vault`, owned by you, with an access list that names only you
 ([security.md](security.md#windows)). There every command asks the passphrase: `unlock`, `--remember` and the credential helpers are not
-there yet.
+there yet. To be asked nothing, keep the secrets [with Windows' own key](#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager).
 
 ### Store format and older xless releases
 

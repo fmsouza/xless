@@ -79,7 +79,7 @@ public enum VaultReport {
         [
             "Store:    \(native.place), secrets.backend \(native.items.backend) in config.yml",
             "Entries:  \(catalog.entries.count)",
-            "Unlocked: up to the system (it locks and unlocks \(native.place) itself, and asks when it must)",
+            "Unlocked: up to the system (\(native.items.unlocking))",
         ].joined(separator: "\n")
     }
 }

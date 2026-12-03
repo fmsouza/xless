@@ -169,6 +169,45 @@ harm](#a-build-that-means-harm)). What it cannot do without a window you answer:
 `security`, or a changed xless. **With the disk only** (a stolen Mac, a backup), it has the keychain file, and needs the
 keychain's password. For the same reason a session saved across reboots is not kept there ([across reboots](#across-reboots)).
 
+### With Windows' own key
+
+With `secrets: { backend: windows }` on Windows ([secrets.md](secrets.md#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager)),
+the secrets are in `secrets-windows.vault`, beside the vault's file and as private as it is ([Windows](#windows)), each sealed with
+AES-256-GCM as the vault's entries are, the name, kind and IDs authenticated with it. The file's random 256-bit key is sealed by
+DPAPI (`CryptProtectData`, for the user, never with a dialog), with the store's ID as its entropy, and kept as the generic
+credential `xless:vault-data-key` of Credential Manager, on this computer only (it does not roam), with the store's ID as its user
+name. Credential Manager protects its credentials with DPAPI too. DPAPI's keys are derived from your Windows password: Windows
+opens them while you are signed in, and nothing is asked. xless calls Windows in its own process (no program started, so no secret
+on a command line, in the environment or in a file in clear). The key is opened for each read or write, and its bytes, what DPAPI
+gave back and what Credential Manager handed over are zeroed after use; nothing is held between commands. What does not belong
+together (a file without its key, a key without its file, the key of another store, a key that fails the file's key check) is
+refused with what to do, never replaced: a new key over another store's would lose that store's secrets.
+
+**What it protects against: the disk without you.** A stolen disk or computer, a backup, a copy of your profile, and other users
+of the computer (who are not administrators) get the file and Credential Manager's files, and need your Windows password to open
+them. The entries keep the vault's integrity check: an entry altered in the file does not open.
+
+**What it does not protect against: code that runs as you.** Any program of yours can call `CryptUnprotectData` and `CredReadW` as
+xless does, or run xless, and so read every secret of this store, at any time while you are signed in, without a question. That is
+weaker than the vault on Windows, where each command asks the passphrase and a program of yours has to catch what you type. So
+are an administrator of the computer while you are signed in, and anything that can run code in your session. Keep the vault
+(`backend: vault`, the default) where you run code that you do not trust as your Windows user.
+
+- **Builds through WSL 2** ([#200](https://github.com/fmsouza/xless/issues/200), planned). Today xless starts no program on Windows,
+  so nothing of a build runs beside this store. Code of a build in WSL reaches Windows as you through interop (it can start
+  `powershell.exe`, which can open the key) and reads the file through `/mnt/c` ([in WSL](#in-wsl)): with interop on, a build there
+  can read every secret of this backend. Builds of code you do not trust belong in [a distribution for builds](#a-distribution-for-builds),
+  without interop and the Windows drives, or keep the secrets in the vault. When xless starts builds in WSL itself (#200), it is to
+  run them where interop is off, or to refuse with this backend.
+- **A password that is reset** (by an administrator, or with a reset disk) rather than changed loses the keys DPAPI sealed for
+  you: the store cannot be opened again. Take the secrets out before (`xless secrets export`, or the vault), as
+  [secrets.md](secrets.md#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager) says.
+- **A network logon** (OpenSSH), a service or a task without your profile, or a roaming profile whose key is not on the computer:
+  Windows does not open the key there. xless says which, and that `backend: vault` works there; it never falls back by itself.
+- **Windows Hello** (a presence check before the key is opened, the counterpart of Touch ID) is not used; it would not change what a
+  program of yours can do with DPAPI.
+- A session saved across reboots is not kept there, for the reason above ([across reboots](#across-reboots)).
+
 ## Holding an unlock: off by default, in memory
 <a id="caches-off-by-default-at-most-an-hour"></a>
 
@@ -408,8 +447,9 @@ without a passphrase, and are not used: they cannot keep it from build code.
 
 Both would let code that builds an app have a session that lasts across reboots, which nothing xless holds may. The same
 holds for a [credential helper](secrets.md#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers), which any
-process of yours can run, and for [the Keychain as the secret store](#with-the-macos-keychain), which answers any process
-of yours that runs xless: with either, `--across-reboots` is refused.
+process of yours can run, for [the Keychain as the secret store](#with-the-macos-keychain), which answers any process
+of yours that runs xless, and for [Windows' own key](#with-windows-own-key), which any process of yours can open: with any of
+them, `--across-reboots` is refused.
 
 ### What an attacker who runs as you can do
 
@@ -555,7 +595,8 @@ On Windows xless has its account commands only ([what is there](native-install.m
   goes to Windows' error reporting past the process's own handler: an administrator's `LocalDumps` setting then writes a dump. What the
   console shows, and what any program of yours can read of it, xless does not control.
 - **Nothing is kept unlocked:** there is no agent, since what tells one program from another is the kernel's word elsewhere and has no
-  counterpart there. Each command asks, and forgets. There are no credential helpers and no security keys.
+  counterpart there. Each command asks, and forgets. There are no credential helpers and no security keys. To be asked nothing, the
+  store's key can be kept by Windows instead ([with Windows' own key](#with-windows-own-key)), at the price that section says.
 - **Requests** go through Windows' own HTTP (WinHTTP) and TLS (Schannel, TLS 1.2 or later), with the certificates that Windows trusts, and
   through the proxy of `HTTPS_PROXY` (plain `http://` proxies, without a name and a password in the address), else the system's. No cookie is
   kept by it, no redirect followed, and no sign-in of your Windows account offered to a server or a proxy. Whether a certificate was

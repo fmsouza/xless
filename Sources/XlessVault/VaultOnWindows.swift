@@ -32,8 +32,8 @@ extension VaultLocation {
 }
 
 extension VaultStore {
-    /// The store, or nil when there is none yet. Its directory and file are checked first.
-    public func read() throws -> VaultFile? {
+    /// The file's bytes (at most `maximumSize`), or nil when there is none yet. Its directory and file are checked first.
+    func readData() throws -> Data? {
         let data = try VaultLocation.mapping {
             try PrivateFile.inDirectory(location.directory.path, .builtInDrive) {
                 try PrivateFile.read(location.file.path, .builtInDrive, limit: Self.maximumSize)
@@ -41,7 +41,7 @@ extension VaultStore {
         }
         guard let data = data ?? nil else { return nil }
         guard data.count <= Self.maximumSize else { throw VaultError.tampered("file larger than \(Self.maximumSize >> 20) MiB") }
-        return try VaultFile.decode(data)
+        return data
     }
 
     func withLock<T>(_ body: () throws -> T) throws -> T {
@@ -56,10 +56,9 @@ extension VaultStore {
         return done
     }
 
-    /// The atomic replace. Call with the lock held.
-    func write(_ file: VaultFile) throws {
-        let data = try file.encoded()
-        let name = ".secrets.vault.\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString).tmp"
+    /// Replaces the file with `data` in one step. Call with the lock held.
+    func write(data: Data) throws {
+        let name = ".\(location.fileName).\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString).tmp"
         let temporary = location.directory.appendingPathComponent(name).path
         let written: Void? = try VaultLocation.mapping {
             try PrivateFile.inDirectory(location.directory.path, .builtInDrive) {

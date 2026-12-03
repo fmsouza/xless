@@ -14,11 +14,25 @@ import XlessCore
 /// access to any of them (`PrivateFile`), on a drive built into the computer.
 public struct VaultLocation: Sendable, Equatable {
     public let directory: URL
+    /// The store file's name in `directory` (`secrets.vault`).
+    public let fileName: String
+    /// Its writers' lock file's name (`lock`).
+    let lockName: String
 
-    public init(directory: URL) { self.directory = directory.standardizedFileURL }
+    public init(directory: URL, fileName: String = "secrets.vault", lockName: String = "lock") {
+        self.directory = directory.standardizedFileURL
+        self.fileName = fileName
+        self.lockName = lockName
+    }
 
-    public var file: URL { directory.appendingPathComponent("secrets.vault") }
-    var lockFile: URL { directory.appendingPathComponent("lock") }
+    public var file: URL { directory.appendingPathComponent(fileName) }
+    var lockFile: URL { directory.appendingPathComponent(lockName) }
+
+    /// The store of `secrets: { backend: windows }` (`DPAPIStore`): beside the vault's file, in the same directory, with a
+    /// lock of its own (`secrets-windows.vault`, `secrets-windows.lock`).
+    public var windowsStore: VaultLocation {
+        VaultLocation(directory: directory, fileName: "secrets-windows.vault", lockName: "secrets-windows.lock")
+    }
 
     public static func standard(env: [String: String] = ProcessInfo.processInfo.environment) -> VaultLocation {
         #if os(Windows)

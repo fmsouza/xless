@@ -160,6 +160,7 @@
 + Sources/XlessAppleID/XipDigest.swift
 - Sources/XlessVault/CredentialHelper.swift
 + Sources/XlessVault/CredentialHelperOnWindows.swift
++ Sources/XlessVault/DPAPIStore.swift
 + Sources/XlessVault/HelperJSON.swift
 + Sources/XlessVault/HelperSecretStore.swift
 + Sources/XlessVault/MacKeychain.swift
@@ -179,6 +180,7 @@
 + Sources/XlessVault/VaultSecretStore.swift
 + Sources/XlessVault/VaultStore.swift
 + Sources/XlessVault/VaultUnlock.swift
++ Sources/XlessVault/WindowsUserSecretsOnWindows.swift
 + Sources/XlessStore/DisplayTypes.swift
 + Sources/XlessStore/ImageInfo.swift
 + Sources/XlessStore/Manifest.swift
@@ -450,6 +452,7 @@
 + Tests/XlessAppleIDTests/URLSessionAppleTransportTests.swift
 + Tests/XlessAppleIDTests/XcodeVersionMatchTests.swift
 + Tests/XlessAppleIDTests/XipDigestTests.swift
++ Tests/XlessVaultTests/DPAPIStoreTests.swift
 + Tests/XlessVaultTests/HelperJSONTests.swift
 - Tests/XlessVaultTests/HelperSecretStoreTests.swift
 + Tests/XlessVaultTests/KernelKeyringCacheTests.swift
@@ -463,6 +466,7 @@
 + Tests/XlessVaultTests/VaultReportTests.swift
 + Tests/XlessVaultTests/VaultResolverTests.swift
 + Tests/XlessVaultTests/VaultStoreTests.swift
++ Tests/XlessVaultTests/WindowsUserSecretsTests.swift
 + Tests/XlessStoreTests/Fixtures.swift
 + Tests/XlessStoreTests/ManifestTests.swift
 + Tests/XlessStoreTests/MediaMatchTests.swift

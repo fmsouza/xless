@@ -33,7 +33,9 @@ struct SecretsCommand: AsyncParsableCommand {
         With `secrets: { backend: helper, helper: <name> }` in ~/.config/xless/config.yml, an external credential \
         helper (xless-credential-<name> on PATH: your desktop keyring through secret-tool, pass, …) holds the secrets \
         instead, and these commands work on it the same way (docs/secrets.md). On a Mac, `secrets: { backend: keychain }` \
-        keeps them in the macOS Keychain (the login keychain, or the file `keychain: <path>` names).
+        keeps them in the macOS Keychain (the login keychain, or the file `keychain: <path>` names). On Windows, \
+        `secrets: { backend: windows }` keeps them in a file of their own whose key Windows seals for your account \
+        (DPAPI), in Credential Manager: nothing is asked while you are signed in.
         """,
         subcommands: [SecretsInitCommand.self, SecretsStatusCommand.self, SecretsListCommand.self, SecretsImportCommand.self, SecretsImportEnvCommand.self,
                       SecretsExportCommand.self, SecretsRmCommand.self, SecretsUnlockCommand.self, SecretsLockCommand.self,
@@ -78,11 +80,10 @@ enum SecretStoreCLI {
         }
     }
 
-    /// What the vault-only commands (`passwd`) say with a credential helper or the Keychain.
+    /// What the vault-only commands (`passwd`) say with a credential helper or the system's own store.
     static func vaultOnly(_ what: String, store: any SecretStore) -> VaultError {
         VaultError(.unsupportedByBackend, "\(what) is for the encrypted vault; the secrets are kept by \(store.place) (secrets.backend in \(UserConfig.file().path))",
-                   fix: store is NativeSecretStore ? "a keychain's password is the system's: the login keychain's is your login password (System Settings), another one's is changed in Keychain Access"
-                                                   : "use the keyring's or the password manager's own tools for its password")
+                   fix: (store as? NativeSecretStore)?.items.passwordChange ?? "use the keyring's or the password manager's own tools for its password")
     }
 
     /// What `unlock` and `lock` say where the store keeps its own lock (`verb`: unlock or lock); nil for the vault.
@@ -90,7 +91,7 @@ enum SecretStoreCLI {
         switch try backend() {
         case .vault: nil
         case .helper: "the credential helper keeps its own lock (\(verb) your keyring or agent with its own tools); nothing to do"
-        case .native(let native): "\(native.place) keeps its own lock (the system \(verb)s it, and asks when it must); nothing to do"
+        case .native(let native): "\(native.place) keeps its own lock (\(native.items.unlocking)); nothing to do"
         }
     }
 
@@ -201,7 +202,7 @@ struct SecretsInitCommand: ParsableCommand {
                 // That it answers, and keeps what it is given: a throwaway entry stored, read back and removed.
                 try native.probeWrites(reason: "`xless secrets init`")
                 let count = try native.existingCatalog().entries.count
-                print("\(native.place) answers (a test entry was stored, read back and removed) and holds \(count) xless entr\(count == 1 ? "y" : "ies"); there is no store to create (secrets.backend is \(native.items.backend))")
+                print("\(native.place) answers (a test entry was stored, read back and removed) and holds \(count) xless entr\(count == 1 ? "y" : "ies")\(native.items is DPAPIStore ? "" : "; there is no store to create") (secrets.backend is \(native.items.backend))")
                 return
             case .vault(let v): vault = v
             }
