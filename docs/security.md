@@ -923,7 +923,11 @@ What the build has:
   `~/.cache/xless/downloads` and `inputs`. Not the source, the overlay or the tools. In the work copy it cannot write what xless
   signs, packages and records outside of the sandbox, nor put links in the place of xless's directories.
 - **Variables:** `PATH`, the locale, the proxies and certificate files, and a few that are known to be harmless. Any other that you
-  export is not there, a token for a registry neither (the images get none either).
+  export is not there, a token for a registry neither (the images get none either). xless sets `CARGO_NET_GIT_FETCH_WITH_CLI=true`
+  (your own value of it, if you export one, instead): cargo fetches its git dependencies with git (Xcode's), whose TLS needs
+  nothing of the keychain. cargo's own (libgit2's) asks the keychain's service, which the build does not have, and fails with
+  `ssl handshake -9808`. The variable wins over a project's `.cargo/config.toml`. A git dependency over SSH, or one that needs
+  your credentials, is not fetched: the build has neither your agent nor your keychain.
 - **The network**, as in the images: package managers need it. That includes what listens on this Mac (`localhost`), and a password
   that is in a proxy variable is one that the build has.
 
@@ -940,7 +944,9 @@ What the sandbox is not:
 - **Apple calls `sandbox-exec` deprecated, and its rules are not documented.** xless tests what its own do, on the macOS that its
   tests run on. It is not a container, and no virtual machine: a hole in the kernel, or a service of the system that is open to it
   and does more than it seems, is a way out. Of the services there are the ones that tell users and hosts, check certificates, watch
-  files, take log messages and tell the types of documents (so it can list the apps that are installed).
+  files, take log messages and tell the types of documents (so it can list the apps that are installed). The keychain's
+  (`com.apple.SecurityServer`) is not one of them, though libgit2's checks of certificates (Secure Transport's, which cargo has) ask it too: with it, the build
+  could read what `/usr/bin/security` may read of your keychain without asking, the tokens that tools keep there among them.
 - **launchd answers it, and does some of what it asks**: the rules have no word for that (they refuse jobs of its own, and to stop,
   signal or remove yours, and the filter that tells launchd's requests apart, which Apple's own rules use, was refused to xless's). The build can **turn a launch
   agent of yours off, or on again** (`launchctl disable`, `enable`). That stays after the build, and after the sandbox: an agent

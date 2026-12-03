@@ -7,9 +7,17 @@ import Testing
                 "ASC_KEY_P8": "secret", "DYLD_INSERT_LIBRARIES": "/x", "NODE_OPTIONS": "--require /x", "RUBYOPT": "-r/x", "GIT_SSH_COMMAND": "x", "XLESS_SESSION": "/x", "XLESS_CONFIG_HOME": "x", "HTTPS_PROXY": "http://p"]
     #expect(BuildPlaces.environment(base, home: "/h", temporary: "/h/tmp") == [
         "PATH": "/opt/bin:/usr/bin", "LC_ALL": "C", "HTTPS_PROXY": "http://p", "HOME": "/h", "CFFIXED_USER_HOME": "/h", "TMPDIR": "/h/tmp", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
+        "CARGO_NET_GIT_FETCH_WITH_CLI": "true",
     ])
     #expect(BuildPlaces.environment([:], home: "/h", temporary: "/t")["LANG"] == "en_US.UTF-8")
     #expect(BuildPlaces.variables.isDisjoint(with: SecretEnvironment.names))
+}
+
+/// libgit2's TLS asks the keychain's service, which the sandbox refuses (#217): cargo fetches its git dependencies with git, whose
+/// TLS does not. A value of the user's own is theirs.
+@Test func cargoFetchesGitDependenciesWithGit() {
+    #expect(BuildPlaces.environment([:], home: "/h", temporary: "/t")["CARGO_NET_GIT_FETCH_WITH_CLI"] == "true")
+    #expect(BuildPlaces.environment(["CARGO_NET_GIT_FETCH_WITH_CLI": "false"], home: "/h", temporary: "/t")["CARGO_NET_GIT_FETCH_WITH_CLI"] == "false")
 }
 
 @Test func ofAHomeOnlyTheToolsAreOpen() throws {

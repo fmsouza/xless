@@ -9,7 +9,7 @@ public enum BuildPlaces {
         "PATH", "LANG", "LANGUAGE", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "CI", "TZ", "USER", "LOGNAME", "SHELL", "SOURCE_DATE_EPOCH",
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
         "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO",
-        "XLESS_RN_CLEAN", "XLESS_SHARE",
+        "XLESS_RN_CLEAN", "XLESS_SHARE", "CARGO_NET_GIT_FETCH_WITH_CLI",
     ]
 
     /// The build's environment: those variables, and a home and a directory for temporary files of its own.
@@ -22,6 +22,9 @@ public enum BuildPlaces {
         out["TMPDIR"] = temporary
         out["GIT_TERMINAL_PROMPT"] = "0"
         out["GIT_CONFIG_NOSYSTEM"] = "1" // (Xcode's asks the keychain)
+        // cargo fetches its git dependencies with git, whose TLS needs nothing of the keychain: libgit2's (Secure Transport) asks
+        // the keychain's service, which the sandbox refuses, and fails with -9808. A value of the user's own is theirs.
+        if out["CARGO_NET_GIT_FETCH_WITH_CLI"] == nil { out["CARGO_NET_GIT_FETCH_WITH_CLI"] = "true" }
         return out
     }
 
