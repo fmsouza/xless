@@ -24,6 +24,82 @@ public enum SecretsBackend: Sendable, Equatable {
         name.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,63}/) != nil
     }
 
+    /// What `xless secrets migrate --from/--to` takes.
+    public static let names = "vault, helper:<name>, keychain[:<keychain file>], windows or secret-service[:<collection>]"
+
+    /// A backend as `xless secrets migrate` names it: `vault`, `helper:<name>`, `keychain` (`keychain:<absolute path>` for a
+    /// keychain file), `windows`, `secret-service` (`secret-service:<collection>`). A bare `keychain` or `secret-service`
+    /// is the one config.yml sets up when it names that backend (its keychain file, its collection and `allow-plain`);
+    /// `allow-plain` is config.yml's for any collection.
+    public static func named(_ text: String, configured: SecretsBackend) throws -> SecretsBackend {
+        let (kind, rest) = text.firstIndex(of: ":").map { (String(text[..<$0]), Optional(String(text[text.index(after: $0)...]))) } ?? (text, nil)
+        func bad(_ why: String) -> XlessError {
+            XlessError(.config, "\(text.isEmpty ? "an empty backend" : "the backend \(text)") \(why)", fix: "name one of \(names)")
+        }
+        switch (kind, rest) {
+        case ("vault", nil): return .vault
+        case ("windows", nil): return .windows
+        case ("helper", let name?):
+            guard isValidHelperName(name) else { throw bad("does not name a helper (lower-case letters, digits, . _ -; xless runs xless-credential-<name> from PATH)") }
+            return .helper(name)
+        case ("keychain", nil):
+            if case .keychain = configured { return configured }
+            return .keychain(nil)
+        case ("keychain", let path?):
+            guard path.hasPrefix("/"), !path.contains("\0") else { throw bad("does not name a keychain file by its absolute path") }
+            return .keychain(path)
+        case ("secret-service", let collection):
+            var allowPlain = false
+            if case .secretService(_, let plain) = configured {
+                if collection == nil { return configured }
+                allowPlain = plain
+            }
+            if let collection, collection.isEmpty || collection.count > 255 || collection.contains("\0") {
+                throw bad("does not name a collection (its alias or its label)")
+            }
+            return .secretService(collection: collection, allowPlain: allowPlain)
+        default:
+            throw bad("is not one")
+        }
+    }
+
+    /// How `xless secrets migrate` names it (`named` reads it back, but for `allow-plain`).
+    public var name: String {
+        switch self {
+        case .vault: "vault"
+        case .helper(let helper): "helper:\(helper)"
+        case .keychain(let path): path.map { "keychain:\($0)" } ?? "keychain"
+        case .windows: "windows"
+        case .secretService(let collection, _): collection.map { "secret-service:\($0)" } ?? "secret-service"
+        }
+    }
+
+    /// The `secrets` value of config.yml that sets it.
+    var configValue: [String: Any] {
+        switch self {
+        case .vault: ["backend": "vault"]
+        case .helper(let helper): ["backend": "helper", "helper": helper]
+        case .keychain(let path): path.map { ["backend": "keychain", "keychain": $0] } ?? ["backend": "keychain"]
+        case .windows: ["backend": "windows"]
+        case .secretService(let collection, let allowPlain):
+            ["backend": "secret-service"].merging(collection.map { ["collection": $0] } ?? [:]) { $1 }
+                .merging(allowPlain ? ["allow-plain": true] : [:]) { $1 }
+        }
+    }
+
+    /// The line of config.yml that sets it: `secrets: { backend: helper, helper: pass }`.
+    public var configLine: String {
+        let value = configValue
+        let order = ["backend", "helper", "keychain", "collection", "allow-plain"]
+        return "secrets: { " + order.compactMap { key in value[key].map { "\(key): \($0 is String ? Self.quoted("\($0)") : "\($0)")" } }.joined(separator: ", ") + " }"
+    }
+
+    /// A YAML scalar as is when that reads back the same, else double-quoted.
+    private static func quoted(_ s: String) -> String {
+        if s.wholeMatch(of: /[A-Za-z0-9\/][A-Za-z0-9._\/-]*/) != nil, !["true", "false", "null", "yes", "no", "on", "off"].contains(s.lowercased()) { return s }
+        return "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     static let example = "secrets: { backend: helper, helper: pass } (or backend: keychain on a Mac, backend: windows on Windows, backend: secret-service on Linux, or backend: vault, the default)"
 
     /// The `secrets` value of config.yml (nil: not set).
@@ -133,6 +209,18 @@ public struct UserConfig: Sendable, Equatable {
         var config = UserConfig(team: raw["team"] as? String)
         change(&config)
         if let team = config.team { raw["team"] = team } else { raw.removeValue(forKey: "team") }
+        try write(raw, to: url)
+    }
+
+    /// Sets `secrets` (where the secrets live) and writes the file as `update` does, keeping every other key.
+    public static func setSecretsBackend(_ backend: SecretsBackend, env: [String: String] = ProcessInfo.processInfo.environment) throws {
+        let url = file(env: env)
+        var raw = try read(url)
+        raw["secrets"] = backend.configValue
+        try write(raw, to: url)
+    }
+
+    private static func write(_ raw: [String: Any], to url: URL) throws {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let text = raw.isEmpty ? "" : try Yams.dump(object: raw, sortKeys: true)

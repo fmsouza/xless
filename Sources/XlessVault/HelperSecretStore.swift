@@ -84,6 +84,13 @@ public final class HelperSecretStore: SecretStore, @unchecked Sendable {
         }
     }
 
+    /// The Apple ID session (the vault's only), and a value that is not text: all a helper's JSON can carry.
+    public func cannotKeep(_ kind: VaultEntry.Kind, secret: SecretBytes?) -> String? {
+        if kind == .appleSession { return "a credential helper is not given an Apple ID session" }
+        if let secret, !Self.isText(secret) { return "its value is not UTF-8 text without NUL bytes, which is all a credential helper can carry" }
+        return nil
+    }
+
     /// As in the vault, where an Apple ID session is saved and nowhere else.
     private static func requireAllowed(name: String, kind: VaultEntry.Kind) throws {
         try VaultEntry.requireAllowed(name: name, kind: kind)
@@ -299,7 +306,13 @@ public enum ConfiguredSecretStore: Sendable {
     /// macOS Keychain or Windows' store (each on its own system only: elsewhere an error, never another backend).
     public static func load(env: [String: String] = ProcessInfo.processInfo.environment, cache: (any VaultKeyCache)? = KernelKeyringCache(),
                             manner: (any UnlockManner)? = nil, prompter: @escaping () -> (any PassphrasePrompter)?) throws -> ConfiguredSecretStore {
-        switch try UserConfig.secretsBackend(env: env) {
+        try open(try UserConfig.secretsBackend(env: env), env: env, cache: cache, manner: manner, prompter: prompter)
+    }
+
+    /// The store `backend` names, whatever config.yml says (`xless secrets migrate`'s two sides): made as `load` makes it.
+    public static func open(_ backend: SecretsBackend, env: [String: String] = ProcessInfo.processInfo.environment, cache: (any VaultKeyCache)? = KernelKeyringCache(),
+                            manner: (any UnlockManner)? = nil, prompter: @escaping () -> (any PassphrasePrompter)?) throws -> ConfiguredSecretStore {
+        switch backend {
         case .vault: .vault(VaultSecretStore(store: VaultStore(location: .standard(env: env)), cache: cache, manner: manner, prompter: prompter))
         case .helper(let name): .helper(HelperSecretStore(helper: try CredentialHelper.find(name: name, env: env), lock: .standard(env: env)))
         case .keychain(let path): .native(NativeSecretStore(items: try keychain(path: path, env: env), lock: .standard(env: env)))

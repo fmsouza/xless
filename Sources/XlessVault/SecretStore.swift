@@ -78,4 +78,12 @@ public protocol SecretStore: AnyObject, Sendable {
     /// Read–modify–write: `body` gets the store as it is now and returns the changes to make. The vault does it under
     /// its writers' lock and replaces its file atomically; a helper lists, then stores and erases one by one.
     func update(reason: String, _ body: (SecretCatalog) throws -> [SecretChange]) throws
+    /// Why an entry of `kind` with the value `secret` (nil: whatever its value) cannot be kept here, nil when it can:
+    /// what `update` would refuse for the entry itself, not for the store's state (`xless secrets migrate` leaves such an
+    /// entry where it is). The vault keeps anything.
+    func cannotKeep(_ kind: VaultEntry.Kind, secret: SecretBytes?) -> String?
+}
+
+extension SecretStore {
+    public func cannotKeep(_ kind: VaultEntry.Kind, secret: SecretBytes?) -> String? { nil }
 }

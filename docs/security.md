@@ -57,7 +57,9 @@ overlay's build on a Mac in a sandbox.
    any request that could make them unrecoverable (a certificate's key before the certificate is requested; an API or
    auth key's `.p8`, which Apple serves once, in the same process that created it). Writing one to a file is explicit
    (`xless secrets export --out`, `xless sign bootstrap --out`): a new file, opened with `O_EXCL`, mode 0600, never an
-   overwrite. Imports offer to delete the file they read. Two things need a file for a moment: rcodesign its key, and a
+   overwrite. Imports offer to delete the file they read. Moving the secrets to another backend (`xless secrets migrate`) is
+   done in the one process's memory, never through a file, and removes nothing from the source before the target has it, read
+   back and compared ([secrets.md](secrets.md#moving-the-secrets-to-another-backend)). Two things need a file for a moment: rcodesign its key, and a
    container its secrets. Each is mode 0600 in a fresh directory of mode 0700 (the containers' on a tmpfs, unless you allow a
    disk), and is removed when the tool or the container ends, on an error, and when a signal ends xless (Ctrl-C, Ctrl-\\,
    SIGTERM, a fault of its own: any that can be caught; a stack that overflows is, in the threads that start tools or make such
@@ -200,7 +202,7 @@ are an administrator of the computer while you are signed in, and anything that 
   without interop and the Windows drives, or keep the secrets in the vault. When xless starts builds in WSL itself (#200), it is to
   run them where interop is off, or to refuse with this backend.
 - **A password that is reset** (by an administrator, or with a reset disk) rather than changed loses the keys DPAPI sealed for
-  you: the store cannot be opened again. Take the secrets out before (`xless secrets export`, or the vault), as
+  you: the store cannot be opened again. Move the secrets to the vault before (`xless secrets migrate --to vault --move`), as
   [secrets.md](secrets.md#keeping-the-secrets-with-windows-own-key-dpapi-and-credential-manager) says.
 - **A network logon** (OpenSSH), a service or a task without your profile, or a roaming profile whose key is not on the computer:
   Windows does not open the key there. xless says which, and that `backend: vault` works there; it never falls back by itself.

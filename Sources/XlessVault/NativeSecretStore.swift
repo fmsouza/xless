@@ -136,6 +136,11 @@ public final class NativeSecretStore: SecretStore, @unchecked Sendable {
         }
     }
 
+    /// The Apple ID session, which is saved in the vault only; any value otherwise.
+    public func cannotKeep(_ kind: VaultEntry.Kind, secret: SecretBytes?) -> String? {
+        kind == .appleSession ? "\(place) is not given an Apple ID session" : nil
+    }
+
     /// As in the vault; and an Apple ID session is saved in the vault only (docs/security.md#across-reboots).
     private func requireAllowed(name: String, kind: VaultEntry.Kind) throws {
         try VaultEntry.requireAllowed(name: name, kind: kind)
