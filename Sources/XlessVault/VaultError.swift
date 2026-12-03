@@ -7,7 +7,7 @@ public struct VaultError: Error, StageReportableError, CustomStringConvertible, 
         case entryExists, noEntry, invalidName, ambiguous, locked, invalidSecret, invalidInput, cacheUnavailable
         /// The external credential helper (`secrets.backend: helper`) could not be found, refused, failed or answered junk.
         case helper
-        /// The operating system's own store (`secrets.backend: keychain`) is not there, locked with no way to ask,
+        /// The operating system's own store (`secrets.backend: keychain`, `windows` or `secret-service`) is not there, locked with no way to ask,
         /// refused or failed.
         case nativeStore
         /// What the configured backend does not do (`xless secrets passwd` with a credential helper).

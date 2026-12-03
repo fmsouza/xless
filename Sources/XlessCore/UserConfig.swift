@@ -4,7 +4,9 @@ import Yams
 /// Where the secrets live: `secrets: { backend: vault }` (the encrypted store, the default),
 /// `secrets: { backend: helper, helper: <name> }` (the external credential helper `xless-credential-<name>` on PATH),
 /// `secrets: { backend: keychain }` (the macOS Keychain: the login keychain, or the keychain file `keychain: <path>`
-/// names) or `secrets: { backend: windows }` (Windows: xless's file, its key sealed by DPAPI in Credential Manager).
+/// names), `secrets: { backend: windows }` (Windows: xless's file, its key sealed by DPAPI in Credential Manager) or
+/// `secrets: { backend: secret-service }` (Linux: the Secret Service on the session bus, GNOME Keyring or KWallet; the
+/// collection of the alias `default`, or the one `collection: <alias or label>` names).
 public enum SecretsBackend: Sendable, Equatable {
     case vault
     case helper(String)
@@ -12,6 +14,9 @@ public enum SecretsBackend: Sendable, Equatable {
     case keychain(String?)
     /// Windows' DPAPI, with the key in Credential Manager.
     case windows
+    /// The Secret Service: the collection (an alias or a label; nil for the alias `default`), and whether a session in
+    /// clear on the bus is accepted where the encrypted one is not offered (`allow-plain: true`).
+    case secretService(collection: String?, allowPlain: Bool)
 
     /// Lower-case letters, digits and `. _ -`, starting with a letter or digit, at most 64 characters: a name, never a
     /// path (`pass`, `secret-tool`).
@@ -19,7 +24,7 @@ public enum SecretsBackend: Sendable, Equatable {
         name.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,63}/) != nil
     }
 
-    static let example = "secrets: { backend: helper, helper: pass } (or backend: keychain on a Mac, backend: windows on Windows, or backend: vault, the default)"
+    static let example = "secrets: { backend: helper, helper: pass } (or backend: keychain on a Mac, backend: windows on Windows, backend: secret-service on Linux, or backend: vault, the default)"
 
     /// The `secrets` value of config.yml (nil: not set).
     static func parse(_ value: Any?, file: String) throws -> SecretsBackend {
@@ -28,17 +33,34 @@ public enum SecretsBackend: Sendable, Equatable {
             XlessError(.config, "\(file): \(why)", fix: "write it as \(example)")
         }
         guard let map = value as? [String: Any] else { throw bad("`secrets` is not a mapping") }
-        if let extra = map.keys.sorted().first(where: { !["backend", "helper", "keychain"].contains($0) }) {
+        if let extra = map.keys.sorted().first(where: { !["backend", "helper", "keychain", "collection", "allow-plain"].contains($0) }) {
             throw bad("`secrets` has an unknown key `\(extra)`")
         }
         let backend = map["backend"].map { "\($0)" } ?? "vault"
         if backend != "helper", map["helper"] != nil { throw bad("`secrets.helper` is only for `backend: helper`") }
         if backend != "keychain", map["keychain"] != nil { throw bad("`secrets.keychain` is only for `backend: keychain`") }
+        for key in ["collection", "allow-plain"] where backend != "secret-service" && map[key] != nil {
+            throw bad("`secrets.\(key)` is only for `backend: secret-service`")
+        }
         switch backend {
         case "vault":
             return .vault
         case "windows":
             return .windows
+        case "secret-service":
+            var collection: String?
+            if let value = map["collection"] {
+                guard let name = value as? String, !name.isEmpty, name.count <= 255, !name.contains("\0") else {
+                    throw bad("`secrets.collection` is the alias or the label of a collection of the Secret Service (login, or a keyring's name); leave it out for the default one")
+                }
+                collection = name
+            }
+            var allowPlain = false
+            if let value = map["allow-plain"] {
+                guard let flag = value as? Bool else { throw bad("`secrets.allow-plain` is true or false") }
+                allowPlain = flag
+            }
+            return .secretService(collection: collection, allowPlain: allowPlain)
         case "keychain":
             guard let value = map["keychain"] else { return .keychain(nil) }
             guard let path = value as? String, path.hasPrefix("/"), !path.contains("\0") else {
@@ -52,7 +74,7 @@ public enum SecretsBackend: Sendable, Equatable {
             }
             return .helper(name)
         default:
-            throw bad("`secrets.backend` \(backend) is none of vault, helper, keychain and windows")
+            throw bad("`secrets.backend` \(backend) is none of vault, helper, keychain, windows and secret-service")
         }
     }
 }

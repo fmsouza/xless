@@ -208,6 +208,40 @@ are an administrator of the computer while you are signed in, and anything that 
   program of yours can do with DPAPI.
 - A session saved across reboots is not kept there, for the reason above ([across reboots](#across-reboots)).
 
+### With the Secret Service
+
+With `secrets: { backend: secret-service }` on Linux ([secrets.md](secrets.md#keeping-the-secrets-in-your-desktop-keyring-the-secret-service)),
+each secret is an item of your keyring's default collection (or the one `secrets.collection` names), and its protection at rest
+is the keyring's: GNOME Keyring and KWallet encrypt a collection's file under its password, which for the login keyring is your
+login password. xless speaks the Secret Service's D-Bus protocol in its own process, over the session bus's Unix socket
+(authenticated by the kernel's account of who connects, SASL `EXTERNAL`): no libsecret, no helper, no `secret-tool`, so no
+secret is on a command line, in the environment or in a file. The item's name, kind and IDs are its attributes and label (not
+secret, not sealed: their integrity is the keyring's), as the `secret-tool` helper writes them. Writes take the vault's writers'
+lock; an item is replaced in place by the keyring (`CreateItem` with `replace`), so a failed write leaves the old value.
+
+- **On the bus**, secrets travel encrypted: the session is `dh-ietf1024-sha256-aes128-cbc-pkcs7` (Diffie-Hellman in RFC 2409's
+  1024-bit group, HKDF-SHA256, AES-128-CBC with a fresh IV per secret), as libsecret's. That keeps them from whatever monitors
+  the bus (`dbus-monitor`, which any process of yours can run), not from the keyring's other clients. A keyring that offers only
+  `plain` is refused unless config.yml says `allow-plain: true`. What xless reads and writes on the socket is zeroed once it is a
+  message or sent, and a value read is decrypted into memory that xless zeroes; the session's Diffie-Hellman exponent, which opens
+  that one session's traffic, is held in memory xless does not zero (the big-number library's) until the process ends.
+- **A locked collection** is unlocked by the keyring in its own window (`Unlock`, then its `Prompt`): xless never sees the
+  keyring's password. With `--no-input`, or no display, the window is not asked for, and the command stops (exit 23).
+- **Who may read an item**: any process of yours on the session bus, while the collection is unlocked, that is, while you are
+  logged in to the desktop. The Secret Service has no rule per program: `secret-tool lookup application xless xless-name
+  ASC_KEY_P8` reads it, without a window, as xless does. That is what the [helper](#with-a-credential-helper) has too.
+- **What a build's tools can reach.** An overlay's build in Docker has no session bus: its container is given neither the bus's
+  socket nor its address. A native build starts in a session of its own, with `XLESS_NO_SECRET_STORE=1`, so
+  an xless it runs does not open the store; but a variable can be unset, and the build can find the bus. xless keeps
+  `DBUS_SESSION_BUS_ADDRESS` in the build's environment: taking it out would not keep build code off the bus, whose socket is
+  at a path anyone can guess (`$XDG_RUNTIME_DIR/bus`, `/run/user/<uid>/bus`), and some tools of a build use the bus for their
+  own ends (desktop notifications, settings, their own keyring items). Against code that runs as you the Secret Service is no
+  stronger than a credential helper, and weaker than the vault, whose unlock is held for your terminal only
+  ([who may use it](#who-may-use-what-the-agent-holds)): keep the secrets in the vault (`backend: vault`, the default) when you
+  build projects whose code you do not trust natively, or build them in Docker ([a build that means harm](#a-build-that-means-harm)).
+- **With the disk only** (a stolen laptop, a backup), the keyring's file needs the keyring's password.
+- A session saved across reboots is not kept there ([across reboots](#across-reboots)).
+
 ## Holding an unlock: off by default, in memory
 <a id="caches-off-by-default-at-most-an-hour"></a>
 
@@ -448,8 +482,9 @@ without a passphrase, and are not used: they cannot keep it from build code.
 Both would let code that builds an app have a session that lasts across reboots, which nothing xless holds may. The same
 holds for a [credential helper](secrets.md#keeping-the-secrets-in-your-keyring-or-pass-credential-helpers), which any
 process of yours can run, for [the Keychain as the secret store](#with-the-macos-keychain), which answers any process
-of yours that runs xless, and for [Windows' own key](#with-windows-own-key), which any process of yours can open: with any of
-them, `--across-reboots` is refused.
+of yours that runs xless, for [Windows' own key](#with-windows-own-key), which any process of yours can open, and for [the
+Secret Service as the secret store](#with-the-secret-service), which answers any process of yours on the session bus: with any
+of them, `--across-reboots` is refused.
 
 ### What an attacker who runs as you can do
 

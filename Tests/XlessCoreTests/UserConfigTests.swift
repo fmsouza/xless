@@ -43,6 +43,15 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
     #expect(try UserConfig.secretsBackend(env: env) == .windows)
 }
 
+@Test func aSecretServiceBackendIsTheDefaultCollectionUnlessOneIsNamed() throws {
+    let (env, dir) = try config("secrets:\n  backend: secret-service\n")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    #expect(try UserConfig.secretsBackend(env: env) == .secretService(collection: nil, allowPlain: false))
+    let (named, namedDir) = try config("secrets:\n  backend: secret-service\n  collection: Work keys\n  allow-plain: true\n")
+    defer { try? FileManager.default.removeItem(at: namedDir) }
+    #expect(try UserConfig.secretsBackend(env: named) == .secretService(collection: "Work keys", allowPlain: true))
+}
+
 @Test func aBadSecretsSettingIsAConfigErrorThatNamesTheFix() throws {
     let bad = [
         "secrets: 3\n",
@@ -61,6 +70,12 @@ private func config(_ text: String?) throws -> ([String: String], URL) {
         "secrets:\n  backend: helper\n  helper: pass\n  timeout: 3\n",
         "secrets:\n  backend: windows\n  helper: pass\n",
         "secrets:\n  backend: windows\n  keychain: /tmp/x.keychain-db\n",
+        "secrets:\n  backend: secret-service\n  collection: \"\"\n",
+        "secrets:\n  backend: secret-service\n  collection: 3\n",
+        "secrets:\n  backend: secret-service\n  allow-plain: yes please\n",
+        "secrets:\n  backend: secret-service\n  helper: secret-tool\n",
+        "secrets:\n  backend: vault\n  collection: login\n",
+        "secrets:\n  backend: helper\n  helper: secret-tool\n  allow-plain: true\n",
     ]
     for text in bad {
         let (env, dir) = try config(text)

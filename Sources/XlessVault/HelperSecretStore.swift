@@ -283,8 +283,8 @@ struct HelperLabel: Codable, Equatable {
 public enum ConfiguredSecretStore: Sendable {
     case vault(VaultSecretStore)
     case helper(HelperSecretStore)
-    /// The operating system's own store: the macOS Keychain (`backend: keychain`), or Windows' DPAPI with Credential
-    /// Manager (`backend: windows`).
+    /// The operating system's own store: the macOS Keychain (`backend: keychain`), Windows' DPAPI with Credential
+    /// Manager (`backend: windows`), or the Secret Service on Linux (`backend: secret-service`).
     case native(NativeSecretStore)
 
     public var store: any SecretStore {
@@ -304,7 +304,20 @@ public enum ConfiguredSecretStore: Sendable {
         case .helper(let name): .helper(HelperSecretStore(helper: try CredentialHelper.find(name: name, env: env), lock: .standard(env: env)))
         case .keychain(let path): .native(NativeSecretStore(items: try keychain(path: path, env: env), lock: .standard(env: env)))
         case .windows: .native(NativeSecretStore(items: try windows(env: env), lock: .standard(env: env)))
+        case .secretService(let collection, let allowPlain):
+            .native(NativeSecretStore(items: try secretService(collection: collection, allowPlain: allowPlain, env: env), lock: .standard(env: env)))
         }
+    }
+
+    /// The Secret Service on the session bus (Linux); elsewhere an error that says what to set instead. Nothing is asked of
+    /// the bus until the store is used.
+    static func secretService(collection: String?, allowPlain: Bool, env: [String: String]) throws -> any NativeCredentialStore {
+        #if os(Linux)
+        return SecretServiceStore(collection: collection, allowPlain: allowPlain, env: env, connect: { try UnixDBusLink.session(env: env, timeout: 25) })
+        #else
+        throw VaultError(.unsupportedByBackend, "secrets.backend is secret-service, the Secret Service of Linux desktops (GNOME Keyring, KWallet), which xless reaches on Linux only (\(UserConfig.file(env: env).path))",
+                         fix: "set `secrets: { backend: vault }` there (xless's encrypted store)\(onMac ? ", or `secrets: { backend: keychain }`" : ""), or `secrets: { backend: helper, helper: <name> }`")
+        #endif
     }
 
     /// xless's Windows store (`DPAPIStore`) beside the vault; elsewhere an error that says what to set instead.

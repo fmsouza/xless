@@ -16,8 +16,8 @@ public struct NativeItem: Sendable, Equatable {
 }
 
 /// An operating system's own store of secrets, which xless talks to in-process (no helper program): the macOS Keychain
-/// (`MacKeychain`), and Windows' DPAPI with Credential Manager (`DPAPIStore`). The Secret Service (#222) is meant to be
-/// a further one.
+/// (`MacKeychain`), Windows' DPAPI with Credential Manager (`DPAPIStore`), and the Secret Service of Linux desktops
+/// (`SecretServiceStore`).
 ///
 /// It keeps named items, each with a value and a description that is not secret, and only xless's own (the
 /// implementation marks them, say with a service `xless`). `NativeSecretStore` makes a `SecretStore` of it: names,

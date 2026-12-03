@@ -66,7 +66,7 @@ fails, the error says which interface it was and which page to use in a browser 
   `xless lock` ([who may use it, and when it ends](security.md#holding-an-unlock-off-by-default-in-memory)).
 - **Across reboots:** `--keep 3d --across-reboots` also saves the session in the encrypted store, sealed as its other
   entries are. After a reboot, a command that needs the session asks the store's passphrase (or nothing, after
-  `xless unlock`) instead of signing in. Off by default; not with a credential helper, the Keychain or Windows' own key
+  `xless unlock`) instead of signing in. Off by default; not with a credential helper, the Keychain, Windows' own key or the Secret Service
   ([why](security.md#across-reboots)).
 - **When Apple refuses it early:** how long Apple accepts a session is not documented and not known; xless never takes
   more than Apple's cookie allows. A kept session that Apple refuses is said to be, and the command signs in again: it asks
@@ -142,7 +142,7 @@ the role is shown as unknown unless xless recorded it ([`xless auth api-key`](#x
 
 | Field | What it says |
 |---|---|
-| `store.state` | `unlocked`; `locked` (a command asks the passphrase); `unavailable` (locked, and it cannot be kept unlocked here); `helper` (a credential helper's own lock, named in `detail`); `keychain` (the macOS Keychain's own lock, the keychain named in `detail`); `windows` (Windows' own key, the store named in `detail`); `missing` (no store); `error` (`detail`) |
+| `store.state` | `unlocked`; `locked` (a command asks the passphrase); `unavailable` (locked, and it cannot be kept unlocked here); `helper` (a credential helper's own lock, named in `detail`); `keychain` (the macOS Keychain's own lock, the keychain named in `detail`); `windows` (Windows' own key, the store named in `detail`); `secret-service` (the keyring's own lock, the collection named in `detail`); `missing` (no store); `error` (`detail`) |
 | `store.backend` | `agent` or `keyring`, when unlocked |
 | `store.expires`, `.remainingSeconds` | until when (absent for a keyring's unlock made by an xless that did not record it) |
 | `store.idleSeconds`, `.idleRemainingSeconds` | in the agent: how long without use ends it, and how much of that is left |
