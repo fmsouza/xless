@@ -203,7 +203,8 @@ x64 program runs under Windows 11's emulation.
   another kind, such as a CI runner, sets `XLESS_ALLOW_ELEVATED=1`). It changes no execution policy, and installs nothing else.
 - **The Visual C++ runtime** of Microsoft is the one thing xless needs that Windows may not have. Without it the installer
   installs nothing and says so: `winget install Microsoft.VCRedist.2015+.x64`, then the line again. (On ARM64 it cannot tell, and only says it.)
-- **Upgrade:** run the line again (an xless that runs meanwhile goes on). **A given release:** `$env:XLESS_VERSION = 'x.y.z'` first.
+- **Upgrade:** `xless upgrade` ([how](install.md#upgrade)), or the line again (an xless that runs meanwhile goes on either way). **A given
+  release:** `xless upgrade --version x.y.z`, or `$env:XLESS_VERSION = 'x.y.z'` before the line.
 - **Remove it:** `$env:XLESS_UNINSTALL = '1'`, then the line. It takes away the program and its `PATH` entry, and keeps your secret store
   and settings.
 

@@ -5,7 +5,7 @@ xless errors read `[stage] cause — fix`: the last part says what to do. Exit c
 14 finalize, 15 sign (24 when it needs changes on the account and
 [provisioning updates are off](signing-and-testflight.md#what-sign-changes-on-the-account)), 16 package, 17 upload ([pipeline.md](pipeline.md#stages)); the Apple account commands exit 20
 (`xless release submit` also 21 and 22), `xless secrets` exits 10 ([below](#apple-account-commands)), and any command
-that would have to ask something with `--no-input` exits 23. Tauri and React Native apps have
+that would have to ask something with `--no-input` exits 23; `xless upgrade` exits 25. Tauri and React Native apps have
 their own tables: [tauri.md](tauri.md#troubleshooting), [react-native.md](react-native.md#troubleshooting).
 
 ## Installing
@@ -29,6 +29,9 @@ their own tables: [tauri.md](tauri.md#troubleshooting), [react-native.md](react-
 | Windows, `backend: windows`: `Windows Credential Manager has no xless:vault-data-key` | The key was removed, or this is another account or computer: sign in as the user who made the store, or move `secrets-windows.vault` aside and import the keys again. |
 | Windows, `backend: windows`: `Windows Credential Manager has xless:vault-data-key, the key of the store …, but there is no …` | xless does not make a new store over another's key. Put that store's file back; if it is gone for good, remove `xless:vault-data-key` in Control Panel → Credential Manager → Windows Credentials, and run again. |
 | `sha256 mismatch …; nothing was installed` | The download was damaged or changed. Run the install line again; if it keeps failing, report it. |
+| `[upgrade] …` (exit 25) | `xless upgrade` stopped before it replaced anything, or put the previous xless back; the message says why and what to do. Each refusal ([install.md](install.md#upgrade)) names the install line that works instead. |
+| `[upgrade] the provenance attestation of … does not check out` | `gh attestation verify` refused a file of the release: nothing was replaced. Run it again; if it stays, report it, and do not install that release by hand. |
+| `xless … is out (you have …): xless upgrade` after a command | A newer release is out ([install.md](install.md#a-newer-release)). `XLESS_NO_UPDATE_CHECK=1`, or `update: { check: never }` in config.yml, turns it off. |
 | `docker is not installed` | Only `--docker` needs Docker: [build.md](build.md#in-docker). |
 | `[sdk] this xless is <x.y.z>, but its share directory … is from xless <a.b.c>` (exit 11) | The `xless` binary and its support files (`share/xless`: the scripts, Dockerfiles and pinned versions it uses) come from different releases, for example because only the binary was replaced. `xless setup`, `xless run`, `xless docker`, `xless sdk meta` and `xless sdk export` refuse to run that way. Install one release of both: run the install line again (with `XLESS_VERSION=<x.y.z>` for the binary's release, and your `XLESS_PREFIX` if you installed elsewhere; the error prints the command). If the share is named `(XLESS_SHARE)`, that variable chose it: unset it, or point it at the binary's release's share directory. A source build (`0.0.0-dev`) uses its own checkout: `XLESS_SHARE=<the checkout>`. `XLESS_ALLOW_SHARE_MISMATCH=1` goes on anyway, with a warning; meant for developing xless itself. |
 | `… records no release (no VERSION file, no XLESS_VERSION in versions.env)` or `xless's share directory … does not exist` | The share directory is not a release's or a checkout's (each release's share holds a `VERSION` file). Reinstall, or point `XLESS_SHARE` at a release's share directory or a source checkout. |
@@ -39,7 +42,7 @@ To install a given release, set `XLESS_VERSION`; to install somewhere else, set 
 curl -fsSL https://github.com/fmsouza/xless/releases/latest/download/install.sh | XLESS_VERSION=v0.1.0 XLESS_PREFIX=$HOME/opt/xless sh
 ```
 
-Running the install line again upgrades xless in place: the binary and `share/xless` together (a
+`xless upgrade` ([install.md](install.md#upgrade)), or running the install line again, upgrades xless in place: the binary and `share/xless` together (a
 [secret store](secrets.md) in `share/xless/vault`, where it is with the default prefix, is kept). xless checks that the two
 come from the same release (the share's `VERSION` file) whenever it reads the share.
 
@@ -279,7 +282,7 @@ reports its own errors as `[config]`, exit 10.
 | `the Secret Service does not offer the encrypted session …` | The keyring offers secrets in clear on the bus only. Allow that with `allow-plain: true` under `secrets:`, or keep the secrets in the vault. |
 | `the secret store has several entries for ASC_KEY_P8: …` | Pick the team: `--team <TEAM_ID>`, or `xless team use <TEAM_ID>`; entries of a team are named `NAME@<TEAM_ID>` or recorded with `--team-id`. |
 | `… is accessible to other users`, `… is a symlink`, `… belongs to another user` | xless refuses a store others could read or swap, and never fixes it: `chmod 700 ~/.local/share/xless/vault`, `chmod 600` the files in it, or move the symlink away. |
-| `the secret store was written by a newer xless …`, `the entry … was written by a newer xless` | A newer xless changed the store: this one reads the entries it knows but changes nothing. Upgrade xless (run the install line again, [README](../README.md#install)) ([secrets.md](secrets.md#store-format-and-older-xless-releases)). |
+| `the secret store was written by a newer xless …`, `the entry … was written by a newer xless` | A newer xless changed the store: this one reads the entries it knows but changes nothing. Upgrade xless (`xless upgrade`, or the install line again: [install.md](install.md#upgrade)) ([secrets.md](secrets.md#store-format-and-older-xless-releases)). |
 | `the secret store failed its integrity check` | The file, or one entry, was altered or damaged: nothing was read from it. Restore it from a backup, or remove it and import the keys again ([security.md](security.md#wiping-everything)). |
 | `signing in to Apple needs an interactive terminal` | A web-session command ran without a terminal. Run it in one, or keep a session first in this terminal: `xless auth login --keep`. |
 | `… old two-step verification …` | xless supports two-factor codes and security keys only; use an Apple ID with two-factor authentication (another Admin of the team) or the [browser way](bootstrap.md#appendix-the-same-in-a-browser). |

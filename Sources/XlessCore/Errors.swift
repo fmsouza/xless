@@ -4,6 +4,8 @@ public enum Stage: String, Sendable, CaseIterable, Comparable {
     case account
     /// Input was needed, and `--no-input` (XLESS_NO_INPUT=1) is set: not a pipeline stage either.
     case input
+    /// `xless upgrade`: the release could not be found, checked or installed. Not a pipeline stage.
+    case upgrade
 
     public var exitCode: Int32 {
         switch self {
@@ -19,6 +21,7 @@ public enum Stage: String, Sendable, CaseIterable, Comparable {
         case .ib: 18
         case .account: 20
         case .input: 23
+        case .upgrade: 25
         }
     }
 

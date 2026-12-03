@@ -229,7 +229,8 @@ releasable commit it does nothing. Otherwise it builds the four tarballs, `xless
 from that commit (`.github/actions/build-package`: `scripts/stamp-version.sh`, a static musl build,
 [a macOS one](#the-macos-tarballs) or a Windows one, `scripts/package-release.sh`), then installs them on all systems and architectures
 before publishing anything (the `verify` jobs: `scripts/release-assets.sh` refuses unless all five are there and
-`scripts/check-package.sh` accepts each, writes `SHA256SUMS` and copies `install.sh` and `install.ps1`,
+`scripts/check-package.sh` accepts each, copies `install.sh` and `install.ps1` and writes `SHA256SUMS` of all seven (`xless upgrade` runs the
+release's own `install.sh`, checked against it),
 and `scripts/verify-release.sh`, on Windows `verify-release.ps1`, lays them out like a GitHub release, installs with that installer from
 `file://`, pinned and as the latest, and checks that `xless --version` and `share/xless/VERSION` are the new version). Only then
 does it attest the build provenance of the packages, `SHA256SUMS` and both installers (`actions/attest-build-provenance`,

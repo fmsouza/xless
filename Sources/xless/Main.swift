@@ -40,6 +40,12 @@ enum Main {
             // The vault, the credential helper or the macOS Keychain, as config.yml says (`secrets.backend`).
             Secrets.install(SecretStoreCLI.fallback)
         }
+        #if os(Windows)
+        // What the last `xless upgrade` could not delete while the previous xless.exe ran.
+        WindowsUpgrade.removeLeftovers(executable: Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
+        #endif
+        // "xless x.y.z is out": looked up in the background, said after the command (UpdateNotice).
+        let notice = UpdateNotice.begin(arguments: arguments, noInput: noInput)
         do {
             var command = try Xless.parseAsRoot(Array(HoldArguments.withDefaults(arguments).dropFirst()))
             RunningCommand.set(type(of: command))
@@ -53,6 +59,7 @@ enum Main {
             end(error)
         }
         forgetUnlock()
+        if InputGate.refused == nil { notice?.end() }
         end(nil)
     }
 

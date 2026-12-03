@@ -14,6 +14,9 @@ public enum UserPaths {
     /// `C:\…` or `C:/…`; not `C:x`, `\x`, `\\server\share` or a device.
     public static func isOnDrive(_ path: String) -> Bool { path.wholeMatch(of: /[A-Za-z]:[\\\/].*/) != nil }
 
+    /// `%LOCALAPPDATA%\Programs`, where install.ps1 installs xless (`xless upgrade` replaces that install only).
+    public static var programs: URL { localAppData.appendingPathComponent("Programs", isDirectory: true) }
+
     private static var localAppData: URL {
         var path = [UInt16](repeating: 0, count: 32768)
         if xless_local_app_data(&path, path.count) > 0 { return URL(fileURLWithPath: String(wide: path), isDirectory: true) }

@@ -45,8 +45,8 @@ On Windows 10 (1809 or later) or 11, in a PowerShell that is not "as administrat
 irm https://github.com/fmsouza/xless/releases/latest/download/install.ps1 | iex
 ```
 
-The installers check the download against the release's checksums, and need no `sudo` and no administrator. Run the line again to
-upgrade. Then check with `xless --version`; if `xless` is not found, or to pick a version, another place, or
+The installers check the download against the release's checksums, and need no `sudo` and no administrator. To upgrade:
+`xless upgrade` (or the line again). Then check with `xless --version`; if `xless` is not found, or to pick a version, another place, or
 [check a download](docs/install.md#check-a-download) yourself with `gh attestation verify`: [install](docs/install.md). To remove
 it: [uninstall](docs/uninstall.md).
 

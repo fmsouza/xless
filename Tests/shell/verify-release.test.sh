@@ -27,8 +27,10 @@ dist() {
 # A good release: assets made, installed pinned and as the latest, both report the version.
 dist "$t/good" 1.4.0 1.4.0
 bash "$repo/scripts/release-assets.sh" 1.4.0 "$t/good" >/dev/null || fail "release-assets refused a good dist"
-[[ "$(wc -l < "$t/good/SHA256SUMS" | tr -d ' ')" == 5 ]] || fail "SHA256SUMS: $(cat "$t/good/SHA256SUMS")"
-head -n1 "$t/good/SHA256SUMS" | grep -q ' xless-1.4.0-linux-arm64.tar.gz$' || fail "SHA256SUMS not sorted by name"
+[[ "$(wc -l < "$t/good/SHA256SUMS" | tr -d ' ')" == 7 ]] || fail "SHA256SUMS: $(cat "$t/good/SHA256SUMS")"
+[[ "$(awk '{ print $2 }' "$t/good/SHA256SUMS" | head -n3 | tr '\n' ' ')" == "install.ps1 install.sh xless-1.4.0-linux-arm64.tar.gz " ]] \
+  || fail "SHA256SUMS not sorted by name, or without the installers: $(cat "$t/good/SHA256SUMS")"
+(cd "$t/good" && if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi) >/dev/null || fail "SHA256SUMS does not verify"
 tail -n1 "$t/good/SHA256SUMS" | grep -q ' xless-1.4.0-windows-x86_64.zip$' || fail "SHA256SUMS without the zip"
 for i in install.sh install.ps1; do cmp -s "$repo/scripts/$i" "$t/good/$i" || fail "$i not copied"; done
 out=$(bash "$repo/scripts/verify-release.sh" 1.4.0 "$t/good" 2>&1) || fail "verify refused a good release: $out"
