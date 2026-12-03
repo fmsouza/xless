@@ -199,6 +199,7 @@ let notOnWindows: [String: [String]] = [
         "Commands/SessionCommand.swift", "Commands/SetupCommand.swift", "Commands/ShimCommands.swift", "Commands/ShipCommand.swift",
         "Commands/SignBootstrapCommand.swift", "Commands/StageCommands.swift", "Commands/StoryboardCommands.swift", "Commands/TauriCommands.swift",
         "Commands/XcodeCommands.swift", "Commands/XcodeDownloadCommand.swift",
+        "PosixUpgrade.swift",
     ],
     "XlessCoreTests": [
         "BuildSDKCheckTests.swift", "BuildPlacesTests.swift", "BuildSandboxTests.swift", "BuiltTreeTests.swift", "ChildProcessTests.swift", "DittoShimTests.swift", "ExecutableFileTests.swift", "NativeLayoutTests.swift", "PlainFileTests.swift", "PlistBuddyShimTests.swift",
@@ -211,7 +212,7 @@ let notOnWindows: [String: [String]] = [
     "XlessVaultTests": ["HelperSecretStoreTests.swift", "VaultMaterializeTests.swift"],
     "XlessCLITests": [
         "BuildIsolationTests.swift", "CacheRemovalTests.swift", "CleanRealPathTests.swift", "HostDockerTests.swift", "LiveCheckTests.swift", "NativeToolsInstallTests.swift", "NextCommandTests.swift", "ProvisioningUpdatesTests.swift", "SecretsImportEnvTests.swift",
-        "SecretsNamedByTests.swift", "NativeOverlayTests.swift", "ShimCommandsTests.swift", "XcodePinTests.swift",
+        "SecretsNamedByTests.swift", "NativeOverlayTests.swift", "ShimCommandsTests.swift", "XcodePinTests.swift", "PosixUpgradeTests.swift",
     ],
 ]
 package.products = []

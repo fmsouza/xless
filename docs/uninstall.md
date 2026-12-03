@@ -97,8 +97,8 @@ Use your prefix in place of `~/.local` if you installed with `--prefix` or `XLES
 `~/.local/share/xless/vault` is the [secret store](secrets.md): the only copy of the keys xless created for you.
 Before removing it, revoke at Apple the keys and certificates you no longer use, or export the ones you keep
 ([security.md](security.md#wiping-everything)); to keep it, remove everything in `~/.local/share/xless` but `vault`.
-Reinstalling or upgrading with the install line keeps it. Run `xless lock` before you remove `xless`, so nothing is held
-any more (after an upgrade too: a new xless does not use the agent of the old one). The agent's directory of sockets
+Reinstalling or upgrading (`xless upgrade` or the install line) keeps it. Run `xless lock` before you remove `xless`, so nothing is held
+any more (after an upgrade with the install line too: a new xless does not use the agent of the old one; `xless upgrade` ends it itself). The agent's directory of sockets
 (`$XDG_RUNTIME_DIR/xless-agent`, `$TMPDIR/xless-agent` on macOS) is empty then, and the system removes it. On macOS xless
 puts nothing into the Keychain, `~/Library` or `/Applications`. Then, if you want:
 

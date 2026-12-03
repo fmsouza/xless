@@ -141,6 +141,10 @@ size_t xless_error_text(unsigned long code, wchar_t *out, size_t length);
 
 /// The user of this process's token as text, into `out` (XLESS_SID_LENGTH): 1, or 0.
 int xless_user_sid(wchar_t *out);
+/// Whether this process runs elevated ("as administrator"): 1, else 0 (also when it cannot be told).
+int xless_is_elevated(void);
+/// Whether standard input and standard error are both a console: 1, else 0.
+int xless_std_is_console(void);
 
 // --- The process ---
 

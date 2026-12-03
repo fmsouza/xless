@@ -1037,6 +1037,7 @@ Every request is HTTPS. xless sends no telemetry.
 | `developer.apple.com` (`/services-account/…`) | The developer portal's web interface: teams, app groups, iCloud containers, assigning them to bundle IDs, auth keys; the Xcode download list | Apple ID session cookies | the [web-session commands](#the-apple-id-web-session), `xless xcode download` |
 | `developerservices2.apple.com`, `download.developer.apple.com` | The `.xip` download | Apple ID session cookies | `xless xcode download` only ([xcode-download.md](xcode-download.md)) |
 | `download.swift.org`, `github.com` | Downloads of pinned tools, checked by SHA-256 | none | `xless setup`, the installer; on a Mac the first command that signs (rcodesign) ([native-install.md](native-install.md)) |
+| `github.com` (the release base, `XLESS_RELEASE_BASE`) | A GET of the latest release's `SHA256SUMS` (`User-Agent: xless`, nothing about you or the machine), at most once a day in a terminal; and the release's files for `xless upgrade`, checked by SHA-256 (and with `gh attestation verify` where `gh` is signed in) | none | the [newer-release notice](install.md#a-newer-release), `xless upgrade` |
 
 Cookies are sent only to hosts within the domain that set them, and no other header of a request follows a redirect
 to another host (but `Accept`, `User-Agent` and `Range`). The App Store

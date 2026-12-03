@@ -53,6 +53,23 @@ int xless_user_sid(wchar_t *out) {
     return user && sid_text(user, out);
 }
 
+// Whether this process's token is elevated ("as administrator"); 0 also when it cannot be told.
+int xless_is_elevated(void) {
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    TOKEN_ELEVATION elevation = {0};
+    DWORD size = 0;
+    BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size);
+    CloseHandle(token);
+    return ok && elevation.TokenIsElevated;
+}
+
+// Whether this process's input and error output are both a console (not a pipe, a file, or the pipes of a Git Bash window).
+int xless_std_is_console(void) {
+    DWORD mode;
+    return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode);
+}
+
 // The security descriptor of `format`, whose first %ls is the user; freed by LocalFree. NULL: GetLastError().
 static PSECURITY_DESCRIPTOR descriptor(const wchar_t *before, const wchar_t *middle, const wchar_t *after) {
     wchar_t sid[XLESS_SID_LENGTH], text[3 * XLESS_SID_LENGTH + 64];

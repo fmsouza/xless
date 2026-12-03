@@ -86,6 +86,20 @@ public struct UserConfig: Sendable, Equatable {
         return try SecretsBackend.parse(try read(url)["secrets"], file: url.path)
     }
 
+    /// Whether xless may look once a day for a newer release (`update: { check: daily }`, the default) or never
+    /// (`update: { check: never }`). A malformed value is an error.
+    public static func checksForUpdates(env: [String: String] = ProcessInfo.processInfo.environment) throws -> Bool {
+        let url = file(env: env)
+        guard let value = try read(url)["update"] else { return true }
+        let bad = XlessError(.config, "\(url.path): `update` is not `{ check: daily }` or `{ check: never }`", fix: "write it as update: { check: never }, or remove it")
+        guard let map = value as? [String: Any], map.keys.allSatisfy({ $0 == "check" }) else { throw bad }
+        switch map["check"].map({ "\($0)" }) ?? "daily" {
+        case "daily": return true
+        case "never": return false
+        default: throw bad
+        }
+    }
+
     /// Changes the settings and writes the file (atomically, mode 0644), keeping the keys `UserConfig` does not know.
     public static func update(env: [String: String] = ProcessInfo.processInfo.environment, _ change: (inout UserConfig) -> Void) throws {
         let url = file(env: env)

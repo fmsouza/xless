@@ -62,6 +62,7 @@ main() {
 
   fetch() {  # url dest
     case "$1" in
+      file://*) cp "${1#file://}" "$2" ;;  # a release laid out on disk (`xless upgrade` installs from one): no curl needed
       https://*)  # https only (no downgrading redirect), TLS 1.2 or newer
         if command -v curl >/dev/null 2>&1; then curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1"
         elif command -v wget >/dev/null 2>&1; then

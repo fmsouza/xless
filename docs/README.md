@@ -7,7 +7,7 @@ The [README](../README.md) says what xless is and how to install it. These are t
 
 - [get-started.md](get-started.md): five paths, each to the end: nothing yet, an app on App Store Connect, only building, only the
   account, CI.
-- [install.md](install.md): upgrades, versions, checking a download.
+- [install.md](install.md): `xless upgrade` and the newer-release notice, versions, checking a download.
 - [systems.md](systems.md): what works on Linux, macOS, Windows and WSL 2, what does not, and what is planned.
 - [troubleshooting.md](troubleshooting.md): install, setup, build and App Store Connect errors, and known gaps.
 - [uninstall.md](uninstall.md): `xless clean`, freeing disk space after an upgrade, and uninstalling.
