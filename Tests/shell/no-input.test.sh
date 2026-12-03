@@ -219,9 +219,21 @@ NEVER = {
 }
 never = {c.strip() for names in NEVER.values() for c in names.split(";")}
 if os.uname().sysname != "Darwin": never -= {"sdk export"}   # a Mac's command
-check(sorted(commands) == sorted(set(ASKS) | never), "every command is in one of the lists",
-      {"in neither": sorted(set(commands) - set(ASKS) - never), "not a command": sorted((set(ASKS) | never) - set(commands)), })
-check(not set(ASKS) & never, "no command is in both lists", sorted(set(ASKS) & never))
+
+# Those that ask only in an install of a release, which the xless tested here (a build of this checkout, 0.0.0-dev) is not:
+# it refuses before anything is asked, or looked up. Their question, and --no-input's refusal of it, are tested elsewhere.
+RELEASE_ONLY = {
+    "upgrade": "a confirmation (AccountConfirm, as `clean`'s here): UpgradeTests",
+}
+check(sorted(commands) == sorted(set(ASKS) | never | set(RELEASE_ONLY)), "every command is in one of the lists",
+      {"in neither": sorted(set(commands) - set(ASKS) - never - set(RELEASE_ONLY)), "not a command": sorted((set(ASKS) | never | set(RELEASE_ONLY)) - set(commands)), })
+check(not set(ASKS) & never and not (set(ASKS) | never) & set(RELEASE_ONLY), "no command is in two lists",
+      sorted((set(ASKS) & never) | ((set(ASKS) | never) & set(RELEASE_ONLY))))
+for command in RELEASE_ONLY:
+    for extra in ([], ["--no-input"]):
+        rc, out = on_a_terminal([xless, *command.split(), *extra])
+        check(rc == 25 and "build from source" in out, f"`xless {' '.join([command, *extra])}` refuses a build from source with exit code 25", (rc, out[-400:]))
+        check(not PROMPTS.search(out.encode()), f"`xless {' '.join([command, *extra])}` asks nothing here", out[-400:])
 
 # Asks only once Apple has answered: without input it says so before.
 LATE = {"auth api-key import"}

@@ -5,7 +5,7 @@ import FoundationNetworking
 #endif
 import Testing
 import XlessASC
-import XlessCore
+@testable import XlessCore
 @testable import xless
 
 // `xless upgrade` and the newer-release notice, against releases laid out on disk (`file://`, as XLESS_RELEASE_BASE) and fake
@@ -308,6 +308,17 @@ private final class Lines: @unchecked Sendable {
     #expect(lines.text.contains("store-format-and-older-xless-releases"))
 }
 
+@Test func withoutInputAnUpgradeIsNotConfirmedUnlessYesIsGiven() throws {
+    let download = ReleaseDownload(place: try ReleasePlace(env: [:]), target: .here)
+    let error = #expect(throws: XlessError.self) {
+        try InputGate.$forced.withValue(true) { _ = try UpgradeRun.live(download: download, env: [:], yes: false).confirm("Upgrade to xless 1.1.0?") }
+    }
+    #expect(error?.stage == .input)
+    #expect(error?.cause.contains("upgrading xless") == true)
+    #expect(error?.fix == "re-run with --yes")
+    #expect(try InputGate.$forced.withValue(true) { try UpgradeRun.live(download: download, env: [:], yes: true).confirm("Upgrade to xless 1.1.0?") })
+}
+
 // MARK: - Windows: install.ps1's steps, in xless
 
 @Test func theZipOfAReleaseIsUnpackedAsInstallPs1UnpacksIt() throws {
@@ -365,9 +376,14 @@ private func windowsRelease(_ releases: TestReleases, _ version: String, sums: [
     try windowsInstall(root)
     let releases = TestReleases(root: dir.appendingPathComponent("rel"))
     try windowsRelease(releases, "1.1.0")
-    let upgrade = WindowsUpgrade(download: ReleaseDownload(place: releases.place, target: ReleaseTarget(os: "windows", arch: "x86_64")))
+    // Not the process's own Ctrl-C hold (xless_interrupt_begin/end on Windows): it is one for the whole process, and another
+    // test of this process waits on it at the same time (BuildCommandTests' ctrlCCancelsTheWaitWhichOnlyRead).
+    let held = Lookups()
+    let upgrade = WindowsUpgrade(download: ReleaseDownload(place: releases.place, target: ReleaseTarget(os: "windows", arch: "x86_64")),
+                                 holdingInterrupts: { held.add(); try $0() })
     let lines = Lines()
     try await upgrade.install("1.1.0", into: SelfInstall(prefix: root), say: lines.add)
+    #expect(held.count == 1) // the swap, with Ctrl-C held
     #expect(read(root.appendingPathComponent("bin/xless.exe")) == "program 1.1.0")
     #expect(read(root.appendingPathComponent("bin/swiftCore.dll")) == "runtime")
     #expect(read(root.appendingPathComponent("share/xless/VERSION")) == "1.1.0\n")
@@ -393,7 +409,7 @@ private func windowsRelease(_ releases: TestReleases, _ version: String, sums: [
 
     // A zip that is not the one SHA256SUMS lists.
     try windowsRelease(releases, "1.1.0", sums: [target.package("1.1.0"): String(repeating: "0", count: 64)])
-    let upgrade = WindowsUpgrade(download: ReleaseDownload(place: releases.place, target: target))
+    let upgrade = WindowsUpgrade(download: ReleaseDownload(place: releases.place, target: target), holdingInterrupts: { try $0() })
     await #expect(throws: XlessError.self) { try await upgrade.install("1.1.0", into: SelfInstall(prefix: root), say: { _ in }) }
     try unchanged()
 
