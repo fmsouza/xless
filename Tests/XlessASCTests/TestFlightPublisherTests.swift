@@ -469,6 +469,52 @@ private let emptyList = #"{"data":[],"links":{"self":"x"}}"#
     #expect(result.summary.contains("  group Beta (external) (created) — available to 1 tester"))
 }
 
+/// Apple takes one build of a version into beta app review at a time (#238): a second build is delivered to every group
+/// and its submission waits, which is a warning, not a failed ship.
+@Test func anotherBuildOfTheVersionInReviewIsAWarningNotAFailure() async throws {
+    // Arrange
+    let t = MockTransport([
+        (200, appJSON),
+        (200, groups(group("G5", "Beta", internal: false, all: false))),
+        (200, nowhere),
+        (204, ""),                                                                                 // build → group
+        (200, testers(1)),
+        (200, emptyList),                                                                          // no submission yet
+        (422, #"{"errors":[{"status":"422","code":"ENTITY_UNPROCESSABLE.ANOTHER_BUILD_IN_REVIEW","title":"Another build is in review.","detail":"Another build in the same train is already in beta review. Please submit it again once it gets completed."}]}"#),
+    ])
+    let config = TestFlightConfig(groups: [], external: ExternalTestFlight(groups: ["Beta"]))
+    // Act
+    let result = try await publisher(t).publish(bundleID: "a.b", buildID: "B1", buildNumber: "7", config: config)
+    // Assert
+    #expect(t.steps.isEmpty && t.requests.filter { $0.httpMethod == "POST" }.count == 2)
+    #expect(result.groups == [.init(name: "Beta", id: "G5", created: false, testerCount: 1, external: true)])
+    #expect(result.betaReview == "not submitted: another build of this version is in beta app review")
+    #expect(result.warnings.contains {
+        $0.hasPrefix("warning: build 7 was not submitted for beta app review: another build of this version is in review")
+            && $0.contains("`xless testflight beta-review submit B1 --app a.b`")
+    })
+}
+
+/// Any other refusal of the submission still fails the ship.
+@Test func aRefusedSubmissionIsAnUploadError() async throws {
+    // Arrange
+    let t = MockTransport([
+        (200, appJSON),
+        (200, groups(group("G5", "Beta", internal: false, all: false))),
+        (200, nowhere),
+        (204, ""),
+        (200, testers(1)),
+        (200, emptyList),
+        (422, #"{"errors":[{"status":"422","code":"ENTITY_UNPROCESSABLE","title":"Missing beta app information."}]}"#),
+    ])
+    let config = TestFlightConfig(groups: [], external: ExternalTestFlight(groups: ["Beta"]))
+    // Act / Assert
+    do { _ = try await publisher(t).publish(bundleID: "a.b", buildID: "B1", buildNumber: "7", config: config); Issue.record("expected throw") }
+    catch let e as XlessError {
+        #expect(e.stage == .upload && e.cause.hasPrefix("submitting the build for beta app review: App Store Connect HTTP 422"))
+    }
+}
+
 @Test func anInternalGroupListedAsExternalIsAnUploadError() async throws {
     let t = MockTransport([(200, appJSON), (200, groups(group("G1", "Beta")))])
     let config = TestFlightConfig(groups: [], external: ExternalTestFlight(groups: ["Beta"], submit: false))
