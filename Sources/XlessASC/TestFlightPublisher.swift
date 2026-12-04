@@ -83,6 +83,8 @@ public struct TestFlightPublisher: Sendable {
     private struct Delivery {
         var appID: String
         var buildID: String
+        var buildNumber: String
+        var bundleID: String
         var done: String
         var groups: [ASCBetaGroup]?
         var current: Set<String>?
@@ -105,7 +107,7 @@ public struct TestFlightPublisher: Sendable {
 
         var groups: [TestFlightResult.Group] = []
         var notes: [String] = []
-        var delivery = Delivery(appID: app.id, buildID: buildID, done: done)
+        var delivery = Delivery(appID: app.id, buildID: buildID, buildNumber: buildNumber, bundleID: bundleID, done: done)
         let users: Set<String>? = config.testers.isEmpty ? nil : try await step("reading the team's users", done: done) { try await tf.userEmails() }
         for name in config.groups {
             groups.append(try await deliver(&delivery, to: name, external: false, testers: config.testers, users: users, notes: &notes))
@@ -157,6 +159,11 @@ public struct TestFlightPublisher: Sendable {
         let added = try await add(testers, to: group, appID: appID, users: users, notes: &notes, done: done)
         let count = try await step("counting testers in group \(name)", done: done) { try await tf.testerCount(group: group.id) }
         return .init(name: name, id: group.id, created: created, testerCount: count, external: external ? true : nil, added: added.isEmpty ? nil : added)
+    }
+
+    /// App Store Connect refusing a beta review submission because a build of the same version is in review.
+    static func anotherBuildInReview(_ e: ASCError) -> Bool {
+        e.status == 422 && e.items.contains { $0.code == "ENTITY_UNPROCESSABLE.ANOTHER_BUILD_IN_REVIEW" }
     }
 
     /// Apple turning one tester down (a conflict, an address it refuses): every 4xx but those about the key or the rate.
@@ -223,7 +230,16 @@ public struct TestFlightPublisher: Sendable {
             groups.append(try await deliver(&delivery, to: name, external: true, testers: external.testers, users: nil, notes: &notes))
         }
         guard external.submit else { return nil }
-        let submission = try await step("submitting the build for beta app review", done: done) { try await tf.submit(build: buildID) }
+        // Apple reviews one build of a version at a time (#238): this one is in its groups and waits for that review.
+        let submitted = try await step("submitting the build for beta app review", done: done) { () async throws -> ASCTestFlight.Outcome<ASCBetaSubmission>? in
+            do { return try await tf.submit(build: buildID) } catch let e as ASCError where Self.anotherBuildInReview(e) { return nil }
+        }
+        guard let submission = submitted else {
+            notes.append("warning: build \(delivery.buildNumber) was not submitted for beta app review: another build of this version is in review, "
+                         + "and Apple reviews one at a time. External testers keep that build; once its review ends, submit this one with "
+                         + "`xless testflight beta-review submit \(buildID) --app \(delivery.bundleID)` (the next version's first build is submitted by itself)")
+            return "not submitted: another build of this version is in beta app review"
+        }
         let state = submission.value.attributes.betaReviewState ?? "WAITING_FOR_REVIEW"
         if case .unchanged = submission { return "already submitted (\(state))" }
         return "submitted (\(state)); external testers get the build once Apple approves it (`xless testflight beta-review status \(buildID)`)"

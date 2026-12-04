@@ -828,7 +828,8 @@ by its ID or `<version>+<build number>`, as in [`xless builds`](#xless-builds) (
   required, or with `--resend-demo-account`; it is hidden from `--verbose` traces and scrubbed from Apple's errors. A
   required demo account without a name is refused. `beta-info show` prints all of it, never the password.
 - **Beta app review.** `beta-review submit` submits a processed (valid, unexpired) build; a build already submitted
-  is reported with its state and nothing is sent. Apple reviews it with the beta information above and the build's
+  is reported with its state and nothing is sent. Apple reviews one build of a version at a time: while another is in
+  review, the submission is refused (`xless ship` warns and goes on). Apple reviews it with the beta information above and the build's
   What to Test. `beta-review status` shows the review state (`waiting for review`, `in review`, `rejected`,
   `approved`) and the build's external testing state.
 - **Public links.** `public-link enable` turns on an external group's public link (or changes its limit:
