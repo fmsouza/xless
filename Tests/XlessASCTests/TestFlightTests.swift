@@ -232,6 +232,51 @@ private func betaGroup(_ id: String, automatic: Bool) throws -> ASCBetaGroup {
     #expect(try body(t.requests[0])["data"] == .array([.object(["type": .string("builds"), "id": .string("B1")])]))
 }
 
+private func testFlight(_ t: any HTTPTransport, slept: Slept) -> ASCTestFlight {
+    ASCTestFlight(resources: ASCResources(client: ASCClient(credentials: testCreds, transport: t, sleep: { slept.add($0) })))
+}
+
+private let unknownBuild = (404, #"{"errors":[{"status":"404","code":"NOT_FOUND","title":"The specified resource does not exist","detail":"There is no resource of type 'builds' with id 'B1'"}]}"#)
+
+/// Right after its processing ends, App Store Connect may not know a build in a group's relationship yet (#237): the
+/// add is sent again after a wait.
+@Test func aBuildAppStoreConnectDoesNotKnowYetIsAddedOnceItDoes() async throws {
+    // Arrange
+    let t = MockTransport([unknownBuild, unknownBuild, (204, "")])
+    let slept = Slept()
+    // Act
+    let outcome = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    // Assert
+    guard case .added = outcome else { Issue.record("expected added"); return }
+    #expect(t.requests.map(call) == Array(repeating: "POST /v1/betaGroups/G1/relationships/builds", count: 3))
+    #expect(slept.all == Array(ASCTestFlight.unknownBuildWaits.prefix(2)))
+}
+
+@Test func aBuildAppStoreConnectNeverKnowsIsTheErrorAfterTheWaits() async throws {
+    // Arrange
+    let tries = ASCTestFlight.unknownBuildWaits.count + 1
+    let t = MockTransport(Array(repeating: unknownBuild, count: tries))
+    let slept = Slept()
+    // Act / Assert
+    await #expect(throws: ASCError.self) {
+        _ = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    }
+    #expect(t.requests.count == tries && t.steps.isEmpty)
+    #expect(slept.all == ASCTestFlight.unknownBuildWaits)
+    #expect(ASCTestFlight.unknownBuildWaits.reduce(.zero, +) >= .seconds(5 * 60))
+}
+
+@Test func aMissingGroupIsTheErrorAtOnce() async throws {
+    // Arrange
+    let t = MockTransport([(404, #"{"errors":[{"status":"404","code":"NOT_FOUND","detail":"There is no resource of type 'betaGroups' with id 'G1'"}]}"#)])
+    let slept = Slept()
+    // Act / Assert
+    await #expect(throws: ASCError.self) {
+        _ = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    }
+    #expect(t.requests.count == 1 && slept.all.isEmpty)
+}
+
 @Test func aRefusalOfAnAutomaticGroupIsSettledByReadingOrIsANote() async throws {
     for status in [409, 422] {
         let refused = (status, #"{"errors":[{"status":"\#(status)","code":"STATE_ERROR","detail":"cannot add"}]}"#)

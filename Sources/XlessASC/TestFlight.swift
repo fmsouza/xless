@@ -479,6 +479,10 @@ public struct ASCTestFlight: Sendable {
         }
     }
 
+    /// The waits before sending an add again while App Store Connect does not know the build in a group's relationship
+    /// yet, which happens for a while after its processing ends (#237): 9 minutes 45 seconds in all.
+    public static let unknownBuildWaits: [Duration] = [.seconds(15), .seconds(30)] + Array(repeating: .seconds(60), count: 9)
+
     /// Adds the build to the group, unless the group has it. A group with automatic distribution may refuse an add
     /// (409, 422) of a build it has or gets by itself: that is settled by reading, else it is `.automatic`. Any other
     /// group's refusal is the error.
@@ -486,12 +490,30 @@ public struct ASCTestFlight: Sendable {
     public func addBuild(_ buildID: String, to group: ASCBetaGroup, current: Set<String>) async throws -> BuildAddition {
         if current.contains(group.id) { return .alreadyInGroup }
         do {
-            try await resources.addRelationship("/v1/betaGroups/\(group.id)", "builds", [ASCRef(type: "builds", id: buildID)])
+            try await addRelationshipOnceTheBuildIsKnown(buildID, to: group)
             return .added
         } catch let e as ASCError where group.attributes.hasAccessToAllBuilds == true && (e.status == 409 || e.status == 422) {
             if let now = try? await groupIDs(with: buildID), now.contains(group.id) { return .alreadyInGroup }
             return .automatic(e)
         }
+    }
+
+    /// Sends the add, again after each of `unknownBuildWaits` while App Store Connect answers that it knows no such build.
+    private func addRelationshipOnceTheBuildIsKnown(_ buildID: String, to group: ASCBetaGroup) async throws {
+        var waits = Self.unknownBuildWaits[...]
+        while true {
+            do {
+                return try await resources.addRelationship("/v1/betaGroups/\(group.id)", "builds", [ASCRef(type: "builds", id: buildID)])
+            } catch let e as ASCError where Self.unknownBuild(e) {
+                guard let wait = waits.popFirst() else { throw e }
+                try await resources.client.sleep(wait)
+            }
+        }
+    }
+
+    /// App Store Connect's 404 for a build it does not know (not for a missing group).
+    static func unknownBuild(_ e: ASCError) -> Bool {
+        e.status == 404 && e.items.contains { ($0.detail ?? "").contains("type 'builds'") }
     }
 
     public func removeBuild(_ buildID: String, from groups: [ASCBetaGroup]) async throws {
