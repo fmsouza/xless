@@ -259,7 +259,7 @@ if [[ $REAL == 1 ]]; then
 fi
 
 # The steps of this mode, in their numbers' order.
-steps_shown() { printf '%s\n' $ORDER | sort -n; }
+steps_shown() { local i; for i in $ORDER; do echo "$i"; done | sort -n; }
 
 render() {
   local body="$DIR/rendered.$$" i r status text

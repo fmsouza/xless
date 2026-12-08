@@ -367,11 +367,11 @@ real_app_fixture realsetup
 ra="$t/realsetup/home/realproj/appstore"
 MINIMAL=1 kit realsetup --real-app; [[ $code == 2 ]] || fail "--real-app without a directory: exit $code"
 mkdir -p "$t/realsetup/empty"; MINIMAL=1 kit realsetup --real-app "$t/realsetup/empty"
-[[ $code == 2 ]] && grep -q 'no app.yml with a bundleID' "$t/realsetup/err" || fail "a directory without app.yml: exit $code: $(cat "$t/realsetup/err")"
+{ [[ $code == 2 ]] && grep -q 'no app.yml with a bundleID' "$t/realsetup/err"; } || fail "a directory without app.yml: exit $code: $(cat "$t/realsetup/err")"
 MINIMAL=1 kit realsetup --real-app "$ra" --cleanup
-[[ $code == 2 ]] && grep -q 'makes nothing to clean up' "$t/realsetup/err" || fail "--cleanup with --real-app: exit $code"
+{ [[ $code == 2 ]] && grep -q 'makes nothing to clean up' "$t/realsetup/err"; } || fail "--cleanup with --real-app: exit $code"
 MINIMAL=1 kit realsetup --run "$t/realsetup/home/realproj"
-[[ $code == 2 ]] && grep -q -- '--run goes with --real-app' "$t/realsetup/err" || fail "--run without --real-app: exit $code"
+{ [[ $code == 2 ]] && grep -q -- '--run goes with --real-app' "$t/realsetup/err"; } || fail "--run without --real-app: exit $code"
 MINIMAL=1 kit realsetup --real-app "$ra" --run "$t/realsetup/home/realproj" --dry-run
 [[ $code == 0 ]] || fail "--real-app --dry-run: exit $code: $(cat "$t/realsetup/err")"
 for w in 'xless release status' 'xless release publish' '--to package' 'xless secrets lock' 'xless auth logout'; do
@@ -379,7 +379,7 @@ for w in 'xless release status' 'xless release publish' '--to package' 'xless se
 ! grep -q 'release submit\|provision' "$t/realsetup/out" || fail "--real-app --dry-run lists a write it never does"
 [[ ! -s "$t/realsetup/stub/log" ]] || fail "--dry-run ran xless: $(cat "$t/realsetup/stub/log")"
 MINIMAL=1 kit realsetup --real-app "$ra" --status
-[[ $code == 0 ]] && [[ "$(grep -c '^ *[0-9]\. ' "$t/realsetup/out")" == 4 ]] && grep -q '^ 6\. ' "$t/realsetup/out" && ! grep -q '^ 5\. ' "$t/realsetup/out" \
+{ [[ $code == 0 ]] && [[ "$(grep -c '^ *[0-9]\. ' "$t/realsetup/out")" == 4 ]] && grep -q '^ 6\. ' "$t/realsetup/out" && ! grep -q '^ 5\. ' "$t/realsetup/out"; } \
   || fail "--real-app --status shows other steps than 0, 6, 7, 9: $(cat "$t/realsetup/out")"
 [[ ! -e "$t/realsetup/home/.local/state" ]] || fail "--dry-run, --status or a refused setup made a state: $(find "$t/realsetup/home/.local/state")"
 
@@ -395,7 +395,7 @@ clean_real_record() {   # NAME: clean_record, plus the real app's identity and p
 real_app_fixture real; ra="$t/real/home/realproj/appstore"
 MINIMAL=1 kit real --real-app "$ra"
 [[ $code == 75 ]] || fail "--real-app in review: exit $code: $(tail -5 "$t/real/err")"
-grep -q '^| 0 | .* | \*\*PASS\*\*' "$t/real/record.md" && grep -q '^| 6 | .* | \*\*PENDING\*\* — in App Review' "$t/real/record.md" || fail "rows 0/6: $(grep '^| [06] |' "$t/real/record.md")"
+{ grep -q '^| 0 | .* | \*\*PASS\*\*' "$t/real/record.md" && grep -q '^| 6 | .* | \*\*PENDING\*\* — in App Review' "$t/real/record.md"; } || fail "rows 0/6: $(grep '^| [06] |' "$t/real/record.md")"
 ! grep -q '^| [1-58] |' "$t/real/record.md" || fail "the real-app record shows the kit's other steps"
 [[ $(calls real '^release submit') == 0 ]] || fail "--real-app submitted"
 grep -q '^live-check .*--app com.realapp.secret' "$t/real/stub/log" || fail "the contract check did not read the app"
@@ -414,12 +414,12 @@ grep -q 'Processes watched during the run' <(sed -n '/^### 6\./,/^### 7\./p' "$t
 clean_real_record real
 # --contract alone reads the app too, its IDs hidden as well.
 real_app_fixture rcontract; MINIMAL=1 kit rcontract --real-app "$t/rcontract/home/realproj/appstore" --contract
-[[ $code == 0 ]] && grep -q '^live-check .*--app com.realapp.secret' "$t/rcontract/stub/log" || fail "--real-app --contract: exit $code"
+{ [[ $code == 0 ]] && grep -q '^live-check .*--app com.realapp.secret' "$t/rcontract/stub/log"; } || fail "--real-app --contract: exit $code"
 clean_real_record rcontract
 # Never submitted: fails, telling how to submit, and submits nothing.
 real_app_fixture real2; echo PREPARE_FOR_SUBMISSION > "$t/real2/stub/review"
 MINIMAL=1 kit real2 --real-app "$t/real2/home/realproj/appstore"
-[[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — .*xless release submit --release manual' "$t/real2/record.md" || fail "not submitted: exit $code: $(grep '^| 6 |' "$t/real2/record.md")"
+{ [[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — .*xless release submit --release manual' "$t/real2/record.md"; } || fail "not submitted: exit $code: $(grep '^| 6 |' "$t/real2/record.md")"
 [[ $(calls real2 '^release submit') == 0 ]] || fail "--real-app submitted a version"
 # Released before the kit looked: SKIPPED, never PASS, and not published.
 real_app_fixture real3; echo READY_FOR_SALE > "$t/real3/stub/review"
@@ -429,7 +429,7 @@ grep -q '^| 6 | .* | \*\*SKIPPED\*\* — .*publish not checked' "$t/real3/record
 # A publish that changed nothing fails; one whose state moves later passes on the next run (not SKIPPED).
 real_app_fixture real4; echo PENDING_DEVELOPER_RELEASE > "$t/real4/stub/review"
 STUB_PUBLISH_NOOP=1 MINIMAL=1 kit real4 --real-app "$t/real4/home/realproj/appstore"
-[[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — xless release publish did not release the version' "$t/real4/record.md" || fail "a publish that changed nothing passed: exit $code: $(grep '^| 6 |' "$t/real4/record.md")"
+{ [[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — xless release publish did not release the version' "$t/real4/record.md"; } || fail "a publish that changed nothing passed: exit $code: $(grep '^| 6 |' "$t/real4/record.md")"
 real_app_fixture real6; echo PENDING_DEVELOPER_RELEASE > "$t/real6/stub/review"
 STUB_PUBLISH_LAG=1 MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appstore"
 [[ $code == 1 ]] || fail "a publish whose state did not move yet: exit $code"
@@ -453,20 +453,20 @@ MINIMAL=1 kit real --real-app "$ra"
 # step 7.
 real_app_fixture rleak; echo PENDING_DEVELOPER_RELEASE > "$t/rleak/stub/review"
 STUB_LEAK_ENV=1 MINIMAL=1 kit rleak --real-app "$t/rleak/home/realproj/appstore" --run "$t/rleak/home/realproj"
-[[ $code == 1 ]] && grep -q 'FOUND .*environment variable ASC_KEY_P8' "$t/rleak/record.md" || fail "a secret in the build's environment passed: exit $code"
+{ [[ $code == 1 ]] && grep -q 'FOUND .*environment variable ASC_KEY_P8' "$t/rleak/record.md"; } || fail "a secret in the build's environment passed: exit $code"
 ! grep -q leaked "$t/rleak/record.md" || fail "the leaked value was recorded"
 real_app_fixture rfile; echo PENDING_DEVELOPER_RELEASE > "$t/rfile/stub/review"
 printf -- '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' > "$t/rfile/home/realproj/AuthKey_TEST.p8"
 mkdir -p "$t/rfile/home/otherclient"; echo x > "$t/rfile/home/otherclient/AuthKey_OTHER.p8"   # another project's: counted, its path not recorded
 MINIMAL=1 kit rfile --real-app "$t/rfile/home/realproj/appstore"
-[[ $code == 1 ]] && grep -q '^<project>/AuthKey_TEST.p8$' "$t/rfile/record.md" || fail "a key file in the project passed: exit $code"
-grep -q '1 other key file(s) under \$HOME' "$t/rfile/record.md" && ! grep -q otherclient "$t/rfile/record.md" || fail "a key file of another project: $(grep -n 'other\|AuthKey' "$t/rfile/record.md")"
+{ [[ $code == 1 ]] && grep -q '^<project>/AuthKey_TEST.p8$' "$t/rfile/record.md"; } || fail "a key file in the project passed: exit $code"
+{ grep -q '1 other key file(s) under .HOME' "$t/rfile/record.md" && ! grep -q otherclient "$t/rfile/record.md"; } || fail "a key file of another project: $(grep -n 'other\|AuthKey' "$t/rfile/record.md")"
 grep -q 'otherclient/AuthKey_OTHER.p8' "$t/rfile/err" || fail "the other key file is not shown on the terminal"
 grep -q 'No build was watched: give --run' "$t/rfile/record.md" || fail "without --run, the missing build is not noted"
 for k in vault session; do
   real_app_fixture "rkey$k"; echo PENDING_DEVELOPER_RELEASE > "$t/rkey$k/stub/review"
   STUB_KEYRING=$k MINIMAL=1 kit "rkey$k" --real-app "$t/rkey$k/home/realproj/appstore"
-  [[ $code == 1 ]] && grep -q '^| 7 | .* | \*\*FAIL\*\*' "$t/rkey$k/record.md" || fail "an xless $k key left in the keyring passed step 7"
+  { [[ $code == 1 ]] && grep -q '^| 7 | .* | \*\*FAIL\*\*' "$t/rkey$k/record.md"; } || fail "an xless $k key left in the keyring passed step 7"
 done
 grep -q 'After xless secrets lock the kernel keyring still holds' "$t/rkeyvault/record.md" || fail "the store's key after secrets lock is not named"
 grep -q 'After xless auth logout the kernel keyring still holds' "$t/rkeysession/record.md" || fail "the session's key after auth logout is not named"
