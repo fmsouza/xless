@@ -88,6 +88,8 @@ public final class PosixRunHost: RunHost {
 
     public var windowsInReach: WindowsReach { isWSL ? .look(root: root) : WindowsReach() }
 
+    public func wslBuildProblems(executable: String, store: String) -> [String] { WSLBuildCheck.here(executable: executable, store: store).problems() }
+
     public var processID: Int32 { getpid() }
     public var now: Date { Date() }
 

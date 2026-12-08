@@ -88,7 +88,9 @@ struct WSLBuildCheck {
             let open = changeable(paths)
             if !open.isEmpty { say("\(list(open)) could be changed by another user than root, and with it the xless that runs here: give \(open.count == 1 ? "it" : "them") to root, writable by root alone") }
         }
-        if node(store) != nil {
+        if !store.hasPrefix("/") {
+            say("where the secret store of this user is cannot be told (\(RunText.printable(store))), so whether one is in this distribution cannot either")
+        } else if node(store) != nil {
             say("a secret store is in this distribution (\(RunText.printable(store))), where build code could read it: the Windows xless's store is the only one for builds started by Windows; move its secrets there, then remove it")
         }
         return out

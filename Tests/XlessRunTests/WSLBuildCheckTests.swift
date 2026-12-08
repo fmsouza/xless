@@ -77,6 +77,8 @@ import XlessCore
             ("/opt", { $0.nodes["/opt"]!.isLink = true }),
             ("/home/xless/.local/bin/xless", { $0.executable = "/home/xless/.local/bin/xless" }),
             ("secret store", { $0.nodes["/home/xless/.local/share/xless/vault"] = .init(uid: 1000, mode: 0o700, isLink: false) }),
+            ("secret store", { $0.store = "" }), // where it is cannot be told
+            ("secret store", { $0.store = "vault" }),
         ]
         for (said, change) in cases {
             var fake = Fake()

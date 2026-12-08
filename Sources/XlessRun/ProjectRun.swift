@@ -26,6 +26,8 @@ public struct RunContext: Sendable {
     public var session: String?
     /// This is the start inside `xless session`.
     public var unlocked: Bool
+    /// This user's secret store (`VaultLocation.standard`): where a build started by Windows must find none.
+    public var store: String
     /// What a native run on a Mac needs before it asks anything or builds: an Xcode (the pin's, where there is one) when it
     /// builds, and the signer when it signs.
     public var prepareMac: (@Sendable (_ pin: String?, _ builds: Bool, _ signs: Bool) throws -> Void)?
@@ -37,6 +39,7 @@ public struct RunContext: Sendable {
     public var storeDistinguishesCase: (@Sendable (URL) throws -> Bool)?
 
     public init(environment: [String: String], xless: String, again: [String], share: String, useDocker: String, session: String?, unlocked: Bool,
+                store: String = "",
                 prepareMac: (@Sendable (_ pin: String?, _ builds: Bool, _ signs: Bool) throws -> Void)? = nil,
                 overlayLacks: (@Sendable (_ kind: OverlayKind, _ environment: [String: String]) -> [String])? = nil,
                 storeDistinguishesCase: (@Sendable (URL) throws -> Bool)? = nil) {
@@ -47,6 +50,7 @@ public struct RunContext: Sendable {
         self.useDocker = useDocker
         self.session = session
         self.unlocked = unlocked
+        self.store = store
         self.prepareMac = prepareMac
         self.overlayLacks = overlayLacks
         self.storeDistinguishesCase = storeDistinguishesCase
@@ -138,6 +142,7 @@ public final class ProjectRun {
 
     private func start() throws -> Int32 {
         request = try RunRequest.parse(arguments)
+        if request.startedByWindows { return try startedByWindows() }
         switch request.target {
         case .project(let given):
             guard files.isFile("\(given)/xless.yml") else { throw RunStop.usage("\(given)/xless.yml not found (is '\(given)' an xless project?)") }
@@ -421,6 +426,50 @@ public final class ProjectRun {
             return 0
         }
         return finished(code)
+    }
+
+    /// The variables that a build started by Windows is given (and LC_*): the system's, and xless's own that name no secret.
+    static let startedByWindowsKeeps: Set<String> = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ", "TMPDIR", "XLESS_USE_DOCKER", "XLESS_SHARE",
+                                                     "XLESS_SELF", "XLESS_BUILD_NUMBER", XcodeEnvironment.pinVariable]
+
+    /// `xless run --started-by-windows <project>`, which the Windows xless starts in its own WSL distribution (#200): before anything,
+    /// every fact of that distribution is checked (`WSLBuildCheck`); then the project is built, natively, to finalize at most, with no
+    /// secret, no store, no session and nothing asked. Nothing is signed while a question of `WSLDistribution.unsettled` is open. Neither
+    /// testflight.env nor XLESS_SELF is read: the xless that builds is the one that runs, which the check looked at.
+    private func startedByWindows() throws -> Int32 {
+        guard case .project(let given) = request.target else { throw RunStop.usage("--started-by-windows is for a project directory, not --config") }
+        guard context.useDocker == "0" else {
+            throw RunStop.usage("--started-by-windows builds natively in xless's WSL distribution, not in the images (--docker, XLESS_USE_DOCKER)")
+        }
+        guard host.isWSL else { throw RunStop.usage("--started-by-windows is for xless's own WSL distribution, and this is not WSL") }
+        guard !request.simulator, !request.dryRun else { throw RunStop.usage("--started-by-windows builds for a device, and runs: no --destination simulator, no --dry-run") }
+        let span = try RunSpan.overlay(request)
+        if !WSLDistribution.maySign, span.to > .finalize || span.from > .finalize {
+            throw RunStop.usage("a run started by the Windows xless does not sign yet: \(WSLDistribution.unsettled.map(\.id).joined(separator: ", ")) are not settled (docs/research/wsl-builds.md)")
+        }
+        let problems = host.wslBuildProblems(executable: context.xless, store: context.store)
+        guard problems.isEmpty else {
+            throw RunStop(code: 2, message: "testflight: this is not xless's WSL distribution as a build started by Windows needs it, so nothing is built:\n"
+                + problems.map { "  - \($0)" }.joined(separator: "\n"))
+        }
+        guard files.isFile("\(given)/xless.yml") else { throw RunStop.usage("\(given)/xless.yml not found (is '\(given)' an xless project?)") }
+        let project = files.absolute(given)
+        pinFile = "\(project)/xless.yml"
+        _ = try readTop()
+        if setting("XLESS_BUILD_NUMBER") == nil { environment["XLESS_BUILD_NUMBER"] = "\(Int(host.now.timeIntervalSince1970) / 60)" }
+        guard host.keepOrphans() else {
+            throw RunStop(code: Stage.build.exitCode, message: "testflight: what the build leaves running could not be found here (no child subreaper, or no /proc), so nothing is built")
+        }
+        endsOrphans = true
+        try holdWorkCopy(host.realPath(project) ?? project)
+        // Of the environment only what names no secret, whatever names the configuration gives its own (they are not read here).
+        let without = environment(.nothing).keys.filter { !Self.startedByWindowsKeeps.contains($0) && !$0.hasPrefix("LC_") }
+        let code = step([xself, "ship", "--platform", "ios", "--from", span.from.name, "--to", span.to.name] + span.extra, .nothing, directory: project,
+                        adding: ["XLESS_NO_SECRET_STORE": "1"], without: without, confined: true).code
+        try endBuild(goesOn: false)
+        guard code == 0 else { return finished(code) }
+        host.say("==> TestFlight: stopped after \(span.to.name) (--to), nothing delivered")
+        return 0
     }
 
     /// The container that builds it without the secrets mounts the whole project.
