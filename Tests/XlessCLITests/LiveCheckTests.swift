@@ -6,6 +6,7 @@ import Testing
 import XlessAppleID
 import XlessASC
 import XlessCore
+import XlessSign
 @testable import xless
 
 /// Answers GETs from a table of paths (query ignored); a path not in it is an empty list. Records every request.
@@ -193,4 +194,22 @@ func theWebGuardLetsOnlyReadsThrough(method: String, url: String, override: Stri
 
 @Test func liveCheckNeedsTheOptIn() async throws {
     await #expect(throws: (any Error).self) { try await LiveCheckCommand.parse([]).run() }
+}
+
+@Test func thePortalCatalogLineCountsThePortalOnlyCapabilitiesItFinds() {
+    let all = Capabilities.portalOnly
+    let everyOne = all.map { PortalCatalogEntry(id: $0.id, name: $0.name, texts: [$0.name]) }
+    let ok = LiveAnswer.portalCatalog(everyOne, complete: true)
+    #expect(ok.status == .ok && ok.detail == "\(all.count) capabilities; \(all.count) of \(all.count) portal-only found", "\(ok.detail)")
+
+    // Another ID for the same name, one missing: a warning that names both.
+    var drift = everyOne.filter { $0.id != "APP_ATTEST" && $0.id != "WEATHERKIT" }
+    drift.append(PortalCatalogEntry(id: "APP_ATTEST_V2", name: "App Attest", texts: ["App Attest"]))
+    let warned = LiveAnswer.portalCatalog(drift, complete: true)
+    #expect(warned.status == .warn)
+    #expect(warned.detail == "\(all.count - 1) capabilities; \(all.count - 1) of \(all.count) portal-only found; IDs differ: APP_ATTEST → APP_ATTEST_V2; not found: WEATHERKIT", "\(warned.detail)")
+
+    #expect(LiveAnswer.portalCatalog([], complete: true).status == .warn)
+    #expect(LiveAnswer.portalCatalog(everyOne, complete: false).status == .warn)
+    #expect(LiveAnswer.portalCatalog(everyOne, complete: false).detail.hasSuffix("; more than one page"))
 }
