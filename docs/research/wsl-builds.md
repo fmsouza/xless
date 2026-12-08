@@ -95,7 +95,16 @@ ship tested only by hand.
 whether virtualization is on, and whether `wsl --import` of a tar of one empty directory as WSL 2 works and is listed as version 2.
 **Settled:** it is, on a runner.
 
-**Result:** pending: the first runs of `wsl-probe.yml` on this page's pull request.
+**Result:** not settled. `wsl-probe.yml` on 2026-12-08 (run 48164150008, the pull request of this page):
+
+- `windows-2022` (Windows 10.0.20348): the WSL that comes with Windows, without `--version`; `wsl --status` says "Default Version: 1"
+  and that the kernel can be updated with `wsl --update`. `VirtualizationFirmwareEnabled=True`, `HypervisorPresent=True`. The import
+  as WSL 2 fails: "WSL 2 requires an update to its kernel component". Not usable as it is; whether `wsl --update` on the runner makes it
+  so is not tried.
+- `windows-2025` (Windows 10.0.26100): WSL 3.0.5.0, kernel 6.18.58.1-1, WSLg 1.0.79, "Default Version: 2".
+  `VirtualizationFirmwareEnabled=False`, `HypervisorPresent=True`. The import of an empty tar is refused
+  (`WSL_E_NOT_A_LINUX_DISTRO`, "The imported file is not a valid Linux distribution"): what WSL wants of a root file system is not known
+  here, so whether a real image imports, and starts, there is still open. That is the next probe of this question.
 
 ## To settle before the Windows xless starts wsl.exe
 
