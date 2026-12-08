@@ -314,6 +314,7 @@
 + Sources/xless/Options.swift
 - Sources/xless/Overlays.swift
 + Sources/xless/OverlaysNotHere.swift
++ Sources/xless/PortalCapabilityCLI.swift
 - Sources/xless/PosixUpgrade.swift
 + Sources/xless/Products.swift
 + Sources/xless/Provision.swift

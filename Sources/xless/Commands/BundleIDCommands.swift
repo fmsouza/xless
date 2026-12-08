@@ -1,7 +1,9 @@
 import ArgumentParser
 import Foundation
+import XlessAppleID
 import XlessASC
 import XlessCore
+import XlessSign
 
 struct BundleIDsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -16,6 +18,7 @@ struct BundleIDsCommand: AsyncParsableCommand {
           xless bundle-ids create com.example.app --name "Example App"
           xless bundle-ids capabilities com.example.app list
           xless bundle-ids capabilities com.example.app enable ICLOUD --setting ICLOUD_VERSION=XCODE_6
+          xless bundle-ids capabilities com.example.app enable INCREASED_MEMORY_LIMIT
           xless bundle-ids capabilities com.example.app disable GAME_CENTER
           xless bundle-ids delete com.example.app
         """,
@@ -156,13 +159,20 @@ struct BundleIDsCapabilitiesCommand: AsyncParsableCommand {
 
         Enabling a capability that is enabled already sends nothing, or changes its setting when --setting names another. \
         App Groups, iCloud and Apple Pay also need an app group, an iCloud container or a merchant ID assigned to the \
-        bundle ID, which the API cannot do. Disabling asks first (or needs --yes). Provisioning profiles made before a \
-        change keep the old entitlements until they are regenerated (the sign stage regenerates its own).
+        bundle ID, which the API cannot do. Disabling asks first (or needs --yes).
+
+        Portal-only capabilities, which the API has no type for, are enabled (not disabled) through the Apple ID web \
+        session: \(Capabilities.portalOnlyList).
+        """ + " For them: " + AppleWebHelp.note + """
+
+
+        Provisioning profiles made before a change keep the old entitlements until they are regenerated (the sign stage \
+        regenerates its own).
         """)
 
     @Argument(help: BundleIDArgument.help) var bundleID: String
     @Argument(help: ArgumentHelp("list, enable or disable.", valueName: "action")) var action: String
-    @Argument(help: ArgumentHelp("The capability to enable or disable (ICLOUD, APPLE_ID_AUTH, …).", valueName: "capability")) var capability: String?
+    @Argument(help: ArgumentHelp("The capability to enable or disable (ICLOUD, APPLE_ID_AUTH, …; INCREASED_MEMORY_LIMIT and the other portal-only ones: enable only).", valueName: "capability")) var capability: String?
     @Option(name: .customLong("setting"), help: ArgumentHelp("A capability setting, KEY=OPTION (repeatable; enable only).", valueName: "KEY=OPTION"))
     var settings: [String] = []
     @OptionGroup var team: TeamOption
@@ -172,25 +182,32 @@ struct BundleIDsCapabilitiesCommand: AsyncParsableCommand {
 
     enum Action: String { case list, enable, disable }
 
-    /// The action, the capability and its settings, checked before anything is sent.
-    func parsed() throws -> (action: Action, capability: CapabilityType?, settings: [CapabilitySetting]) {
+    /// The action, the capability (an API type, or a portal-only one) and its settings, checked before anything is sent.
+    func parsed() throws -> (action: Action, capability: CapabilityType?, settings: [CapabilitySetting], portal: PortalOnlyCapability?) {
         guard let action = Action(rawValue: action.lowercased()) else {
             throw ValidationError("\(action) is not an action: use list, enable or disable")
         }
         if action == .list {
             if let capability { throw ValidationError("list takes no capability (\(capability))") }
             if !settings.isEmpty { throw ValidationError("--setting goes with enable") }
-            return (.list, nil, [])
+            return (.list, nil, [], nil)
         }
         guard let capability else { throw ValidationError("\(action.rawValue) needs a capability, e.g. \(action.rawValue) ICLOUD") }
         guard let type = CapabilityType(argument: capability) else {
-            throw ValidationError("\(capability) is not a capability; the API knows \(CapabilityType.list)")
+            guard let portal = Capabilities.portalOnly(argument: capability) else {
+                throw ValidationError("\(capability) is not a capability; the API knows \(CapabilityType.list); through the Apple ID web session: \(Capabilities.portalOnlyList)")
+            }
+            if action == .disable {
+                throw ValidationError("\(portal.id) (\(portal.name)) is portal-only: xless only enables it; disable it at https://developer.apple.com/account/resources/identifiers/list")
+            }
+            if !settings.isEmpty { throw ValidationError("\(portal.id) takes no setting") }
+            return (.enable, nil, [], portal)
         }
         if action == .disable {
             if !settings.isEmpty { throw ValidationError("--setting goes with enable") }
-            return (.disable, type, [])
+            return (.disable, type, [], nil)
         }
-        do { return (.enable, type, try CapabilitySetting.parse(settings, for: type)) } catch let e as CapabilitySettingError {
+        do { return (.enable, type, try CapabilitySetting.parse(settings, for: type), nil) } catch let e as CapabilitySettingError {
             throw ValidationError(e.description)
         }
     }
@@ -201,7 +218,8 @@ struct BundleIDsCapabilitiesCommand: AsyncParsableCommand {
     }
 
     func run() async throws {
-        let (action, type, settings) = try parsed()
+        let (action, type, settings, portal) = try parsed()
+        if let portal { return try await runPortal(portal) }
         try await runBundleIDs(team.team, verbose: trace.verbose) {
             let cli = $0.with(json: output.json)
             switch action {
@@ -209,6 +227,18 @@ struct BundleIDsCapabilitiesCommand: AsyncParsableCommand {
             case .enable: return try await cli.enable(type!, settings: settings, on: bundleID)
             case .disable: return try await cli.disable(type!, on: bundleID, yes: confirmation.yes)
             }
+        }
+    }
+
+    /// A portal-only capability: through the Apple ID web session (the kept one, else a sign-in), not the API key.
+    func runPortal(_ capability: PortalOnlyCapability) async throws {
+        try await AccountSession.run {
+            let (session, transport) = try await AppleWebCLI.open(verbose: trace.verbose)
+            defer { transport.invalidate() }
+            _ = try await AppleWebCLI.selectTeam(AccountSession.resolveTeam(flag: team.team, saved: AccountSession.savedTeam()), in: session)
+            let out = try await PortalCapabilityCLI(portal: WebPortalCapabilities(portal: session.portal), json: output.json).enable(capability, on: bundleID)
+            await session.end()
+            FileHandle.standardOutput.write(Data(out.utf8))
         }
     }
 }
