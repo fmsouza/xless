@@ -9,6 +9,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
+unset ARCH XLESS_XCODE_PIN XLESS_TAURI_OVERLAY XLESS_TAURI_REFERENCE   # the caller's shell may export them; each case sets its own
 
 mkdir -p "$t/bin" "$t/home" "$t/elsewhere"
 # uname -m: $FAKE_MACHINE; uname: Linux.
@@ -35,7 +36,8 @@ done
 
 # tt MACHINE [script args...]: runs scripts/test-tauri-linux.sh from $t/elsewhere with the fakes first on PATH,
 # HOME=$t/home, XLESS_XCODES=$t/store, XLESS_IMAGE=fake-image, DOCKER_CONTEXT/DOCKER_HOST/XLESS_TESTFLIGHT_ENV empty; callers
-# prefix ARCH=…, XLESS_XCODE_PIN=…, XLESS_TAURI_OVERLAY=…, XLESS_TAURI_REFERENCE=…. Sets $code and $out (stdout+stderr);
+# prefix ARCH=…, XLESS_XCODE_PIN=…, XLESS_TAURI_OVERLAY=…, XLESS_TAURI_REFERENCE=… (unset above, whatever the caller's
+# shell exports). Sets $code and $out (stdout+stderr);
 # $t/argv and $t/stdin are removed first, so a refused run leaves neither.
 tt() {
   local machine="$1"; shift
