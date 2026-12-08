@@ -114,6 +114,7 @@
 + Sources/XlessSign/Capabilities.swift
 + Sources/XlessSign/CertificateFiles.swift
 + Sources/XlessSign/Entitlements.swift
++ Sources/XlessSign/PortalCapabilityEnabling.swift
 - Sources/XlessSign/PrivateFiles.swift
 + Sources/XlessSign/ProvisioningProfile.swift
 - Sources/XlessSign/RCodesign.swift

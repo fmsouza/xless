@@ -295,3 +295,48 @@ private final class FakePortalCapabilities: PortalCapabilityPortal, @unchecked S
     #expect(try await merchants(yes, json: true).delete("M1", yes: true).contains(#""deleted""#))
     #expect(calls(yes) == ["GET /v1/merchantIds/M1", "DELETE /v1/merchantIds/M1"])
 }
+
+// MARK: `sign`'s kept-session adapter (#241)
+
+private final class Ends: @unchecked Sendable { var count = 0 }
+
+private func kept(_ portal: FakePortalCapabilities, ends: Ends) -> KeptPortalCapabilities {
+    KeptPortalCapabilities(team: "ABCDE12345", open: { _ in (portal: portal, end: { ends.count += 1 }) })
+}
+
+@Test func keptPortalCapabilitiesWithoutASessionSendNothing() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let none = KeptPortalCapabilities(team: "ABCDE12345", open: { _ in nil })
+    #expect(try await none.enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]) == .noSession("no Apple ID session is kept"))
+}
+
+@Test func aBrokenKeptSessionIsNoSession() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let broken = KeptPortalCapabilities(team: "ABCDE12345", open: { _ in throw XlessError(.sign, "the kept Apple ID session has expired", fix: "x") })
+    #expect(try await broken.enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]) == .noSession("the kept Apple ID session has expired"))
+}
+
+@Test func keptPortalCapabilitiesEnableEachAndReportWhatChanged() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let attest = try #require(Capabilities.portalOnly(argument: "APP_ATTEST"))
+    let fake = FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: $0.id == "INCREASED_MEMORY_LIMIT", catalogued: true) }
+    let ends = Ends()
+    let result = try await kept(fake, ends: ends).enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory, attest])])
+    #expect(result == .enabled([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]))
+    #expect(fake.enabled.map(\.capability.id) == ["INCREASED_MEMORY_LIMIT", "APP_ATTEST"])
+    #expect(fake.resolved == ["a.b"])
+    #expect(ends.count == 1)
+}
+
+@Test func aPortalRefusalNamesTheCapabilityAndTheBundle() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let fake = FakePortalCapabilities { _ in throw XlessError(.account, "HTTP 409 to PATCH /services-account/v1/bundleIds/B1", fix: "f") }
+    let ends = Ends()
+    do { _ = try await kept(fake, ends: ends).enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]); Issue.record("expected throw") }
+    catch let e as XlessError {
+        #expect(e.stage == .sign)
+        #expect(e.cause.hasPrefix("enabling INCREASED_MEMORY_LIMIT (Increased Memory Limit) on a.b through the kept Apple ID web session failed: HTTP 409"), "\(e.cause)")
+        #expect(e.fix.hasPrefix("f; or enable it for a.b at"), "\(e.fix)")
+    }
+    #expect(ends.count == 1)
+}

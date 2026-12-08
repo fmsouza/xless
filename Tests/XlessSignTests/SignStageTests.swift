@@ -44,10 +44,11 @@ struct SignFixture {
         transport = MockTransport(head + (tail ?? usedProfile(profile)))
     }
 
-    func run() async throws -> URL {
+    func run(portal: (any PortalCapabilityEnabling)? = nil, updatesOff: String? = nil, said: SaidLines? = nil) async throws -> URL {
         try await SignStage.run(input: input, outputDir: outputDir, platform: .ios, config: config, project: project,
                                 secrets: Secrets(env: ["XLESS_DIST_KEY": key.pem]),
-                                client: ASCClient(credentials: testCreds, transport: transport, sleep: { _ in }))
+                                client: ASCClient(credentials: testCreds, transport: transport, sleep: { _ in }),
+                                updatesOff: updatesOff, portal: portal, say: { said?.lines.append($0) })
     }
 
     var leftApps: [String] {
@@ -62,11 +63,11 @@ func teamProfile() -> [String: Any] { ["application-identifier": "ABCDE12345.a.b
                                   "beta-reports-active": true, "get-task-allow": false] }
 
 /// ASC replies to reading the profile signing uses: the listing, the profile, its certificates.
-func usedProfile(_ content: String) -> [(Int, String)] {
+func usedProfile(_ content: String, id: String = "P1") -> [(Int, String)] {
     let attributes = #""name":"xless a.b IOS_APP_STORE","profileState":"ACTIVE","profileType":"IOS_APP_STORE","expirationDate":"\#(future)""#
     return [
-        (200, #"{"data":[{"type":"profiles","id":"P1","attributes":{\#(attributes)}}]}"#),
-        (200, #"{"data":{"type":"profiles","id":"P1","attributes":{\#(attributes),"profileContent":"\#(content)"},"relationships":{"bundleId":{"data":{"type":"bundleIds","id":"B1"}}}}}"#),
+        (200, #"{"data":[{"type":"profiles","id":"\#(id)","attributes":{\#(attributes)}}]}"#),
+        (200, #"{"data":{"type":"profiles","id":"\#(id)","attributes":{\#(attributes),"profileContent":"\#(content)"},"relationships":{"bundleId":{"data":{"type":"bundleIds","id":"B1"}}}}}"#),
         (200, #"{"data":[{"type":"certificates","id":"C1"}]}"#),
     ]
 }
@@ -256,4 +257,88 @@ func theProfileIsWrittenThroughNoLink(_ target: String) async throws {
                                          manifest: nil, codesign: { _ in })
     #expect((try? Data(contentsOf: signed.appendingPathComponent(target))) == before)
     #expect(try Entitlements.extract(fromProfile: Data(contentsOf: signed.appendingPathComponent("embedded.mobileprovision"))).isEmpty == false)
+}
+
+// MARK: Portal-only capabilities through a kept Apple ID session (#241)
+
+final class SaidLines: @unchecked Sendable { var lines: [String] = [] }
+
+final class FakePortalEnabler: PortalCapabilityEnabling, @unchecked Sendable {
+    var calls: [[PortalCapabilityNeed]] = []
+    var reply: Result<PortalEnabling, XlessError>
+    init(_ reply: Result<PortalEnabling, XlessError>) { self.reply = reply }
+    func enable(_ needs: [PortalCapabilityNeed]) async throws -> PortalEnabling {
+        calls.append(needs)
+        return try reply.get()
+    }
+}
+
+let memoryKey = "com.apple.developer.kernel.increased-memory-limit"
+
+@Test func portalOnlyKeyIsEnabledThroughTheKeptSessionAndTheProfileRefreshedOnce() async throws {
+    var granted = teamProfile(); granted[memoryKey] = true
+    let old = try fakeProfile(teamProfile()).base64EncodedString()
+    let stale = try fakeProfile(teamProfile()).base64EncodedString()
+    // The first plan replaces the profile that lacks the key (R13); after the enable, the second plan replaces it once more.
+    let secondPlan: [(Int, String)] = [(200, #"{"data":[{"type":"bundleIds","id":"B1","attributes":{"identifier":"a.b","platform":"UNIVERSAL"}}]}"#)]
+        + usedProfile(stale, id: "P2") + (try refreshSteps(fresh: granted))
+    let f = try SignFixture(profileEntitlements: teamProfile(), userEntitlements: [memoryKey: true],
+                            tail: usedProfile(old) + (try refreshSteps(fresh: teamProfile())) + secondPlan)
+    let memory = try #require(Capabilities.portalOnly(key: memoryKey))
+    let fake = FakePortalEnabler(.success(.enabled([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])])))
+    let said = SaidLines()
+    do { _ = try await f.run(portal: fake, said: said); Issue.record("expected throw") }
+    catch let e as XlessError { #expect(e.cause.contains("rcodesign"), "\(e)") }   // past every entitlement check
+    #expect(fake.calls == [[PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]])
+    let reqs = f.transport.requests.map { "\($0.httpMethod ?? "") \($0.url!.path)" }
+    #expect(reqs.filter { $0.hasPrefix("DELETE ") }.count == 2)
+    #expect(reqs.filter { $0 == "POST /v1/profiles" }.count == 2)
+    #expect(!reqs.contains("POST /v1/bundleIdCapabilities"))
+    #expect(said.lines.contains("xless: sign: enabled INCREASED_MEMORY_LIMIT (Increased Memory Limit) on a.b through the kept Apple ID web session"), "\(said.lines)")
+    #expect(f.leftApps.isEmpty)
+}
+
+@Test func withoutAKeptSessionTheRefusalNamesTheCommand() async throws {
+    let old = try fakeProfile(teamProfile()).base64EncodedString()
+    let f = try SignFixture(profileEntitlements: teamProfile(), userEntitlements: [memoryKey: true], tail: usedProfile(old) + (try refreshSteps(fresh: teamProfile())))
+    let fake = FakePortalEnabler(.success(.noSession("no Apple ID session is kept")))
+    let said = SaidLines()
+    do { _ = try await f.run(portal: fake, said: said); Issue.record("expected throw") }
+    catch let e as XlessError {
+        #expect(e.cause.contains("'\(memoryKey)' is not granted by the provisioning profile"))
+        #expect(e.fix.contains("`xless bundle-ids capabilities a.b enable INCREASED_MEMORY_LIMIT`") && e.fix.contains("xless auth login --keep"), "\(e.fix)")
+    }
+    #expect(fake.calls.count == 1)
+    #expect(f.transport.requests.map { $0.httpMethod ?? "" }.suffix(3) == ["GET", "DELETE", "POST"])
+    #expect(said.lines.contains { $0.hasPrefix("note: no Apple ID session is kept; INCREASED_MEMORY_LIMIT (Increased Memory Limit) on a.b not enabled through the Apple ID web session") }, "\(said.lines)")
+}
+
+@Test func aRefusedPortalEnableStopsSignWithApplesAnswer() async throws {
+    let old = try fakeProfile(teamProfile()).base64EncodedString()
+    let f = try SignFixture(profileEntitlements: teamProfile(), userEntitlements: [memoryKey: true], tail: usedProfile(old) + (try refreshSteps(fresh: teamProfile())))
+    let fake = FakePortalEnabler(.failure(XlessError(.sign, "enabling INCREASED_MEMORY_LIMIT (Increased Memory Limit) on a.b through the kept Apple ID web session failed: the developer portal answered HTTP 409", fix: "x")))
+    do { _ = try await f.run(portal: fake); Issue.record("expected throw") }
+    catch let e as XlessError { #expect(e.stage == .sign); #expect(e.cause.contains("HTTP 409"), "\(e)") }
+    #expect(fake.calls.count == 1)
+    #expect(f.leftApps.isEmpty)
+}
+
+@Test func noProvisioningUpdatesNeverOpensTheWebSession() async throws {
+    let old = try fakeProfile(teamProfile()).base64EncodedString()
+    let f = try SignFixture(profileEntitlements: teamProfile(), userEntitlements: [memoryKey: true], tail: usedProfile(old))
+    let fake = FakePortalEnabler(.success(.enabled([])))
+    do { _ = try await f.run(portal: fake, updatesOff: "--no-provisioning-updates"); Issue.record("expected throw") }
+    catch let e as XlessError { #expect(e.code == XlessError.provisioningNeeded, "\(e)") }
+    #expect(fake.calls.isEmpty)
+    #expect(f.transport.requests.allSatisfy { $0.httpMethod == "GET" })
+}
+
+@Test func aGrantedPortalOnlyKeyNeedsNoSession() async throws {
+    var granted = teamProfile(); granted[memoryKey] = true
+    let f = try SignFixture(profileEntitlements: granted, userEntitlements: [memoryKey: true])
+    let fake = FakePortalEnabler(.success(.enabled([])))
+    do { _ = try await f.run(portal: fake); Issue.record("expected throw") }
+    catch let e as XlessError { #expect(e.cause.contains("rcodesign"), "\(e)") }
+    #expect(fake.calls.isEmpty)
+    #expect(f.transport.requests.allSatisfy { $0.httpMethod == "GET" })
 }

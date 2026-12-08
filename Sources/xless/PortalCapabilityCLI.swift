@@ -56,3 +56,58 @@ struct PortalCapabilityCLI {
             : "\(id) is already enabled on \(identifier); nothing was sent\n"
     }
 }
+
+/// `sign`'s way to the developer portal for portal-only capabilities: the Apple ID session `xless auth login --keep`
+/// kept, never a sign-in (no prompt: a session Apple no longer accepts is no session).
+struct KeptPortalCapabilities: PortalCapabilityEnabling {
+    typealias Opened = (portal: any PortalCapabilityPortal, end: @Sendable () async -> Void)
+    let team: String
+    /// The kept session's portal for `team`, and how to end it; nil when no session is kept. Throws when one is kept but
+    /// cannot be used.
+    var open: @Sendable (String) async throws -> Opened? = KeptPortalCapabilities.openKept
+
+    static func openKept(_ team: String) async throws -> Opened? {
+        guard AppleWebCLI.cache.info() != nil else { return nil }
+        let (web, transport) = AppleWebCLI.client(verbose: false, stage: .sign)
+        do {
+            let session = try await AppleWebSession.open(web: web, cache: AppleWebCLI.cache) {
+                throw XlessError(.sign, "the kept Apple ID session has expired", fix: "`xless auth login --keep`")
+            }
+            try await session.selectTeam(team)
+            return (WebPortalCapabilities(portal: session.portal), { await session.end(); transport.invalidate() })
+        } catch {
+            transport.invalidate()
+            throw error
+        }
+    }
+
+    func enable(_ needs: [PortalCapabilityNeed]) async throws -> PortalEnabling {
+        let opened: Opened
+        do {
+            guard let o = try await open(team) else { return .noSession("no Apple ID session is kept") }
+            opened = o
+        } catch {
+            return .noSession(XlessError.wrapping(error, stage: .sign).cause)
+        }
+        var done: [PortalCapabilityNeed] = []
+        for need in needs {
+            var changed: [PortalOnlyCapability] = []
+            var bundle: PortalBundleID?
+            for c in need.capabilities {
+                do {
+                    let b: PortalBundleID
+                    if let bundle { b = bundle } else { b = try await opened.portal.bundle(need.bundleID); bundle = b }
+                    if try await opened.portal.enable(c.portalName, on: b).changed { changed.append(c) }
+                } catch {
+                    await opened.end()
+                    let e = XlessError.wrapping(error, stage: .sign)
+                    throw XlessError(.sign, "enabling \(c.id) (\(c.name)) on \(need.bundleID) through the kept Apple ID web session failed: \(e.cause)",
+                                     fix: "\(e.fix); or enable it for \(need.bundleID) at developer.apple.com/account/resources/identifiers, then re-run")
+                }
+            }
+            if !changed.isEmpty { done.append(PortalCapabilityNeed(bundleID: need.bundleID, capabilities: changed)) }
+        }
+        await opened.end()
+        return .enabled(done)
+    }
+}
