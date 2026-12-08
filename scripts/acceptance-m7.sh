@@ -736,20 +736,75 @@ step5() {
 
 release_state() {   # prints the version state, or nothing (not recorded: the caller notes the state)
   local out="$DIR/tmp.release.json"
-  "$XLESS" release status --dir "$APP/appstore" --team "$TEAM" --json > "$out" 2>/dev/null || true
+  "$XLESS" release status "${REL[@]}" --json > "$out" 2>/dev/null || true
+  [[ $REAL == 0 ]] || learn_ids "$out"
   json "$out" '(lambda v: v.get("appVersionState") or v.get("appStoreState"))(d["version"]["attributes"])'
   rm -f "$out"
 }
 
+# --real-app: every App Store Connect ID of the app in FILE (JSON: the values of the keys id, ...ID and ...Id) is kept as
+# state rid.N and hidden from then on (the record is rendered again with them hidden, so the earlier parts too).
+learn_ids() {   # FILE
+  local v n
+  while IFS= read -r v; do
+    [[ ${#v} -ge 3 ]] || continue
+    awk -F= -v v="$v" 'index($1, "rid.") == 1 && substr($0, length($1) + 2) == v { found = 1 } END { exit !found }' "$STATE" && continue
+    n="$(grep -c '^rid\.' "$STATE" || true)"
+    state_set "rid.$n" "$v"; hide "$v"
+  done < <(python3 -I -c '
+import json, sys
+def walk(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if (k == "id" or k.endswith("ID") or k.endswith("Id")) and isinstance(v, (str, int)) and not isinstance(v, bool):
+                print(v)
+            walk(v)
+    elif isinstance(x, list):
+        for v in x:
+            walk(v)
+try:
+    walk(json.load(open(sys.argv[1])))
+except Exception:
+    pass' "$1")
+}
+
+# xless release publish, checked: its answer says released (or unchanged), and the version's state then is one of a
+# released version. After a release Apple may take a moment to move the state: looked at again a few times
+# (XLESS_M7_PUBLISH_POLL seconds apart). state publish_sent: xless sent the release, so a later run that finds the version
+# released counts it. Returns 1 when the version is not released.
+PUBLISH_POLL="${XLESS_M7_PUBLISH_POLL:-10}"
+publish_checked() {
+  local out="$DIR/tmp.publish.json" res st tries=0
+  if ! xl_keep "$out" release publish "${REL[@]}" --json; then rm -f "$out"; note "xless release publish failed."; return 1; fi
+  res="$(json "$out" 'd.get("result")')"; rm -f "$out"
+  case "$res" in
+    released) state_set publish_sent 1 ;;
+    unchanged) ;;
+    *) note "xless release publish answered ${res:-nothing readable} (released or unchanged expected)."; return 1 ;;
+  esac
+  while :; do
+    st="$(release_state)"
+    case "$st" in
+      PROCESSING_FOR_DISTRIBUTION|READY_FOR_DISTRIBUTION|READY_FOR_SALE) state_set publish_state "$st"; return 0 ;;
+    esac
+    tries=$((tries + 1))
+    [[ "$res" == released && $tries -lt 6 ]] || break
+    sleep "$PUBLISH_POLL"
+  done
+  state_set publish_state "${st:-not read}"
+  note "After xless release publish ($res) the version is ${st:-in a state not read}: not released."
+  return 1
+}
+
 step6() {
   local rc st
-  if [[ -z "$(state_get submitted)" ]]; then
+  if [[ $REAL == 0 && -z "$(state_get submitted)" ]]; then
     # step 5's build (the version's build number from xless.yml, the build number the run used)
     local version build
     version="$(awk -F': *' '$1 == "version" { v = $2; sub(/[[:space:]]*#.*$/, "", v); gsub(/["\047[:space:]]/, "", v); print v }' "$APP/xless.yml")"
     build="$version+$(state_get build.5)"
-    xl release submit --dir "$APP/appstore" --team "$TEAM" --build "$build" --release manual --dry-run || true
-    set +e; xl release submit --dir "$APP/appstore" --team "$TEAM" --build "$build" --release manual; rc=$?; set -e
+    xl release submit "${REL[@]}" --build "$build" --release manual --dry-run || true
+    set +e; xl release submit "${REL[@]}" --build "$build" --release manual; rc=$?; set -e
     case "$rc" in
       0|22) state_set submitted "$(date -u +%Y-%m-%dT%H:%MZ)" ;;
       21) result 6 FAIL "the pre-flight refused the submission (nothing was sent): fix what it lists, then re-run"; return 1 ;;
@@ -761,14 +816,29 @@ step6() {
     note "App Review: ${st:-unknown} ($(date -u +%Y-%m-%dT%H:%MZ))."
     case "$st" in
       PENDING_DEVELOPER_RELEASE) break ;;
-      READY_FOR_SALE|READY_FOR_DISTRIBUTION|PROCESSING_FOR_DISTRIBUTION) state_set published 1; break ;;
+      READY_FOR_SALE|READY_FOR_DISTRIBUTION|PROCESSING_FOR_DISTRIBUTION)
+        # --real-app: released by someone else (--release auto, or by hand) is no check of xless release publish
+        if [[ $REAL == 1 && -z "$(state_get published)$(state_get publish_sent)" ]]; then
+          result 6 SKIPPED "already released before the kit looked ($st): xless release publish not checked"
+          return 0
+        fi
+        [[ -n "$(state_get publish_state)" ]] || state_set publish_state "$st"
+        state_set published 1; break ;;
       PREPARE_FOR_SUBMISSION|READY_FOR_REVIEW)
+        if [[ $REAL == 1 ]]; then
+          result 6 FAIL "the version is not submitted (${st}): submit it with xless release submit --release manual (auto or a date never waits for publish), then run this again"
+          return 1
+        fi
         state_set submitted ""
         result 6 FAIL "the version is not in review (${st:-no state read}): run the script again to submit it"
         return 1 ;;
       REJECTED|METADATA_REJECTED|INVALID_BINARY|DEVELOPER_REJECTED|UNRESOLVED_ISSUES)
         state_set submitted ""
-        result 6 PENDING "Apple rejected it ($st): record the reason Apple sent (email) and the fix here, fix it, then re-run (it resubmits)"
+        if [[ $REAL == 1 ]]; then
+          result 6 PENDING "Apple rejected it ($st): record the reason Apple sent (email) and the fix here, fix it, resubmit with xless release submit --release manual, then run this again"
+        else
+          result 6 PENDING "Apple rejected it ($st): record the reason Apple sent (email) and the fix here, fix it, then re-run (it resubmits)"
+        fi
         return $EX_REJECTED ;;
       *)
         if [[ $WAIT == 1 ]]; then sleep "$POLL"; continue; fi
@@ -777,11 +847,15 @@ step6() {
     esac
   done
   if [[ -z "$(state_get published)" ]]; then
-    xl release publish --dir "$APP/appstore" --team "$TEAM" || { result 6 FAIL "xless release publish failed"; return 1; }
+    publish_checked || { result 6 FAIL "xless release publish did not release the version (state $(state_get publish_state) after it)"; return 1; }
     state_set published 1
   fi
-  xl release status --dir "$APP/appstore" --team "$TEAM" || true
-  result 6 PASS "submitted, approved (Pending Developer Release) and published"
+  xl release status "${REL[@]}" || true
+  if [[ $REAL == 1 ]]; then
+    result 6 PASS "approved (Pending Developer Release), then released by xless release publish ($(state_get publish_state) after)"
+  else
+    result 6 PASS "submitted, approved (Pending Developer Release) and published"
+  fi
 }
 
 step7() {
@@ -1064,6 +1138,10 @@ hide_learnt
 # Secret-like variables already in this shell are the user's, not the run's: listed once, not counted.
 BASELINE_SECRETS="$(secret_env_names | tr '\n' ' ')"
 
+if [[ $REAL == 1 ]]; then
+  # The app's IDs, before anything prints them (step 0 does): learnt from a release status that is not recorded.
+  STEP=0; unlock_store; release_state > /dev/null; hide_learnt
+fi
 if [[ "$mode" == cleanup ]]; then cleanup; exit 0; fi
 if [[ "$mode" == contract ]]; then STEP=0; step0 "on its own" sign-in; exit $?; fi
 
@@ -1081,7 +1159,14 @@ for STEP in $ORDER; do
   printf '\n_%s_\n' "$(date -u +%Y-%m-%dT%H:%MZ)" >> "$(frag)"
   # Asked here, before the step's own work; steps 0, 1 and 9 need no store, steps 2 and 7 see to it themselves.
   case "$STEP" in 3|4|5|6|8) unlock_store ;; esac
+  # --real-app: the release commands' processes are watched (step 7 reads what they showed: watch.6)
+  [[ $REAL == 0 || $STEP != 6 ]] || start_watch "$DIR/watch.6.run"
   set +e; ( set -e; if [[ $STEP == 0 ]]; then step0 "" sign-in; else "step$STEP"; fi ); rc=$?; set -e
+  if [[ $REAL == 1 && $STEP == 6 ]]; then
+    stop_watch
+    watch_summary "$DIR/watch.6.run" || true
+    state_set watch.6 $(( $(state_get watch.6 || true) + $(grep -c '^FOUND ' "$DIR/watch.6.run" || true) ))
+  fi
   hide_learnt
   if [[ $rc != 0 ]]; then render; say "stopped at step $STEP (exit $rc): run the script again to continue from there"; exit "$rc"; fi
   # The contract check again once a key (after step 2) and the app (after step 4) exist, before more is written.

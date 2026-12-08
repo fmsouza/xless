@@ -50,7 +50,9 @@ case "$1 ${2:-}" in
     esac ;;
   "live-check "*)
     [[ "${XLESS_LIVE_APPLE:-}" == 1 ]] || { echo "[account] live-check needs XLESS_LIVE_APPLE=1" >&2; exit 20; }
-    echo "ok    api  GET /v1/apps  1 app"; [[ ! -e "$S/session" ]] || echo "ok    web  GET /olympus/v1/session  provider 424242421, publicProviderId present, 1 provider(s)"; [[ "${STUB_LIVE_FAIL:-0}" == 0 ]] || { echo "FAIL  api  GET /v1/devices  bad"; leak; exit 1; }
+    echo "ok    api  GET /v1/apps  1 app"
+    # (with --app: the app, its name and its ID, as live-check prints them)
+    [[ " $* " != *" --app com.realapp.secret "* ]] || echo "ok    api  the app com.realapp.secret  Real App Name (6700000001)"; [[ ! -e "$S/session" ]] || echo "ok    web  GET /olympus/v1/session  provider 424242421, publicProviderId present, 1 provider(s)"; [[ "${STUB_LIVE_FAIL:-0}" == 0 ]] || { echo "FAIL  api  GET /v1/devices  bad"; leak; exit 1; }
     [[ "${STUB_NO_REDACT:-0}" == 0 ]] || leak ;;
   "bundle-ids list") echo '{"data": [{"type": "bundleIds", "id": "B0", "attributes": {"identifier": "com.unannounced.secretapp"}}]}' ;;
   "certs list"|"profiles list"|"keys list")
@@ -81,8 +83,18 @@ case "$1 ${2:-}" in
   "release status")
     st="$(cat "$S/review" 2>/dev/null || echo WAITING_FOR_REVIEW)"
     [[ "$st" != PENDING_DEVELOPER_RELEASE && "$st" != READY_FOR_SALE ]] || touch "$S/approved"
-    if [[ " $* " == *" --json "* ]]; then echo "{\"version\": {\"type\": \"appStoreVersions\", \"id\": \"V1\", \"attributes\": {\"appVersionState\": \"$st\"}}, \"submissions\": []}"; else echo "STATE $st"; fi ;;
-  "release publish") echo READY_FOR_SALE > "$S/review"; echo "released" ;;
+    # the app of --dir: its bundle ID and name (App Store Connect's IDs are the stub's own)
+    dir=""; prev=""; for a in "$@"; do [[ "$prev" != --dir ]] || dir="$a"; prev="$a"; done
+    bundle="$(sed -n 's/^bundleID: *"\{0,1\}\([^" ]*\).*/\1/p' "$dir/app.yml" 2>/dev/null)"; name="$(cat "$dir/en-US/name.txt" 2>/dev/null)"
+    if [[ " $* " == *" --json "* ]]; then
+      echo "{\"appID\": \"6700000001\", \"bundleID\": \"$bundle\", \"version\": {\"type\": \"appStoreVersions\", \"id\": \"VERSION-0001\", \"attributes\": {\"appVersionState\": \"$st\"}}, \"build\": {\"id\": \"BUILD-0001\"}, \"submissions\": [{\"id\": \"SUB-0001\", \"items\": [{\"id\": \"ITEM-0001\"}]}]}"
+    else echo "STATE $st app 6700000001 $name version VERSION-0001 build BUILD-0001 submission SUB-0001"; fi ;;
+  "release publish")
+    st="$(cat "$S/review" 2>/dev/null || echo WAITING_FOR_REVIEW)"
+    # STUB_PUBLISH_NOOP: Apple's version did not change; STUB_PUBLISH_LAG: released, but its state moves only later
+    if [[ "${STUB_PUBLISH_NOOP:-0}" == 1 ]]; then result=unchanged
+    else result=released; [[ "${STUB_PUBLISH_LAG:-0}" == 1 ]] || { st=READY_FOR_SALE; echo READY_FOR_SALE > "$S/review"; }; fi
+    if [[ " $* " == *" --json "* ]]; then echo "{\"result\": \"$result\", \"versionID\": \"VERSION-0001\", \"state\": \"$st\"}"; else echo "$result"; fi ;;
   "devices register") echo '{"registered": [{"type": "devices", "id": "DEV1"}], "existing": []}' ;;
   *) echo "stub xless: unexpected $*" >&2; exit 99 ;;
 esac
@@ -143,7 +155,7 @@ kit() {   # NAME ARGS…: runs the kit in scenario NAME (its own state, stub acc
     XDG_CONFIG_HOME="$t/$name/home/.config" STUB_DIR="$t/$name/stub" REAL_XLESS="$real" \
     XLESS_M7_RECORD="$t/$name/record.md" XLESS_M7_HUMAN=auto XLESS_M7_TEAM=ZZZZZ99999 "${cfg[@]}" \
     ${XLESS_M7_APP_VERSION:+XLESS_M7_APP_VERSION=$XLESS_M7_APP_VERSION} XLESS_M7_PUBLISH_POLL=0 \
-    STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_KEYRING="${STUB_KEYRING:-}" \
+    STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_PUBLISH_LAG="${STUB_PUBLISH_LAG:-0}" STUB_KEYRING="${STUB_KEYRING:-}" \
     STUB_LOGIN_FAIL="${STUB_LOGIN_FAIL:-0}" STUB_SAVED_SESSION="${STUB_SAVED_SESSION:-0}" STUB_LEAK_ENV="${STUB_LEAK_ENV:-0}" STUB_LEAK_TRACE="${STUB_LEAK_TRACE:-0}" STUB_LIVE_FAIL="${STUB_LIVE_FAIL:-0}" \
     STUB_NO_REDACT="${STUB_NO_REDACT:-0}" STUB_LEAK_DOCKER="${STUB_LEAK_DOCKER:-0}" STUB_SIGNING_KEY="${STUB_SIGNING_KEY:-}" STUB_RUN_FAIL_ONCE="${STUB_RUN_FAIL_ONCE:-0}" STUB_ODD_VOLUME_ONCE="${STUB_ODD_VOLUME_ONCE:-0}" \
     ${DEVICE:+XLESS_M7_DEVICE_UDID=$DEVICE} ${DOCKER_CONTEXT:+DOCKER_CONTEXT=$DOCKER_CONTEXT} \
@@ -355,5 +367,62 @@ MINIMAL=1 kit realsetup --real-app "$ra" --status
 [[ $code == 0 ]] && [[ "$(grep -c '^ *[0-9]\. ' "$t/realsetup/out")" == 4 ]] && grep -q '^ 6\. ' "$t/realsetup/out" && ! grep -q '^ 5\. ' "$t/realsetup/out" \
   || fail "--real-app --status shows other steps than 0, 6, 7, 9: $(cat "$t/realsetup/out")"
 [[ ! -e "$t/realsetup/home/.local/state" ]] || fail "--dry-run, --status or a refused setup made a state: $(find "$t/realsetup/home/.local/state")"
+
+clean_real_record() {   # NAME: clean_record, plus the real app's identity and paths; the kit's record left alone
+  clean_record "$1"
+  local r="$t/$1/record.md" w
+  for w in com.realapp.secret "Real App Name" RealAppProduct 6700000001 VERSION-0001 BUILD-0001 SUB-0001 ITEM-0001 realproj; do
+    ! grep -qF -- "$w" "$r" || fail "$1: the real-app record shows '$w': $(grep -nF -- "$w" "$r" | head -3)"; done
+  grep -q '^not run yet$' "$r" || fail "$1: the kit's record was touched"
+}
+# In App Review: step 0 reads the app, step 6 waits (75); nothing is submitted; the app's IDs, learnt from release status,
+# are hidden in what step 0 printed before.
+real_app_fixture real; ra="$t/real/home/realproj/appstore"
+MINIMAL=1 kit real --real-app "$ra"
+[[ $code == 75 ]] || fail "--real-app in review: exit $code: $(tail -5 "$t/real/err")"
+grep -q '^| 0 | .* | \*\*PASS\*\*' "$t/real/record.md" && grep -q '^| 6 | .* | \*\*PENDING\*\* — in App Review' "$t/real/record.md" || fail "rows 0/6: $(grep '^| [06] |' "$t/real/record.md")"
+! grep -q '^| [1-58] |' "$t/real/record.md" || fail "the real-app record shows the kit's other steps"
+[[ $(calls real '^release submit') == 0 ]] || fail "--real-app submitted"
+grep -q '^live-check .*--app com.realapp.secret' "$t/real/stub/log" || fail "the contract check did not read the app"
+grep -q 'the app <redacted>  <redacted> (<redacted>)' "$t/real/record.md" || fail "the app's line of the contract check: $(grep -n 'the app ' "$t/real/record.md")"
+[[ -f "$t/real/home/.local/state/xless-m7-real-app/state" ]] || fail "--real-app does not keep its state in xless-m7-real-app"
+clean_real_record real
+# Approved: published once (--dir, --json), then released.
+echo PENDING_DEVELOPER_RELEASE > "$t/real/stub/review"
+MINIMAL=1 kit real --real-app "$ra"
+grep -q '^| 6 | .* | \*\*PASS\*\* — approved (Pending Developer Release), then released by xless release publish (READY_FOR_SALE after)' "$t/real/record.md" \
+  || fail "step 6 not PASS: $(grep '^| 6 |' "$t/real/record.md")"
+[[ $(calls real '^release publish .*--dir .*realproj/appstore .*--json') == 1 ]] || fail "not published once, with --dir and --json: $(grep '^release publish' "$t/real/stub/log")"
+grep -q 'Processes watched during the run' <(sed -n '/^### 6\./,/^### 7\./p' "$t/real/record.md") || fail "the processes of step 6 were not watched"
+clean_real_record real
+# --contract alone reads the app too, its IDs hidden as well.
+real_app_fixture rcontract; MINIMAL=1 kit rcontract --real-app "$t/rcontract/home/realproj/appstore" --contract
+[[ $code == 0 ]] && grep -q '^live-check .*--app com.realapp.secret' "$t/rcontract/stub/log" || fail "--real-app --contract: exit $code"
+clean_real_record rcontract
+# Never submitted: fails, telling how to submit, and submits nothing.
+real_app_fixture real2; echo PREPARE_FOR_SUBMISSION > "$t/real2/stub/review"
+MINIMAL=1 kit real2 --real-app "$t/real2/home/realproj/appstore"
+[[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — .*xless release submit --release manual' "$t/real2/record.md" || fail "not submitted: exit $code: $(grep '^| 6 |' "$t/real2/record.md")"
+[[ $(calls real2 '^release submit') == 0 ]] || fail "--real-app submitted a version"
+# Released before the kit looked: SKIPPED, never PASS, and not published.
+real_app_fixture real3; echo READY_FOR_SALE > "$t/real3/stub/review"
+MINIMAL=1 kit real3 --real-app "$t/real3/home/realproj/appstore"
+grep -q '^| 6 | .* | \*\*SKIPPED\*\* — .*publish not checked' "$t/real3/record.md" || fail "an already released version: $(grep '^| 6 |' "$t/real3/record.md")"
+[[ $(calls real3 '^release publish') == 0 ]] || fail "published a released version"
+# A publish that changed nothing fails; one whose state moves later passes on the next run (not SKIPPED).
+real_app_fixture real4; echo PENDING_DEVELOPER_RELEASE > "$t/real4/stub/review"
+STUB_PUBLISH_NOOP=1 MINIMAL=1 kit real4 --real-app "$t/real4/home/realproj/appstore"
+[[ $code == 1 ]] && grep -q '^| 6 | .* | \*\*FAIL\*\* — xless release publish did not release the version' "$t/real4/record.md" || fail "a publish that changed nothing passed: exit $code: $(grep '^| 6 |' "$t/real4/record.md")"
+real_app_fixture real6; echo PENDING_DEVELOPER_RELEASE > "$t/real6/stub/review"
+STUB_PUBLISH_LAG=1 MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appstore"
+[[ $code == 1 ]] || fail "a publish whose state did not move yet: exit $code"
+echo READY_FOR_SALE > "$t/real6/stub/review"
+MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appstore"
+grep -q '^| 6 | .* | \*\*PASS\*\*' "$t/real6/record.md" || fail "a publish whose state moved later: $(grep '^| 6 |' "$t/real6/record.md")"
+[[ $(calls real6 '^release publish') == 1 ]] || fail "published again after the state moved"
+# XLESS_M7_APP_VERSION: the version in review, for every release command.
+real_app_fixture real5; XLESS_M7_APP_VERSION=2.2 MINIMAL=1 kit real5 --real-app "$t/real5/home/realproj/appstore"
+grep -q '^release status .*--app-version 2.2' "$t/real5/stub/log" || fail "XLESS_M7_APP_VERSION was not passed"
+! grep -q '^release status' <(grep -v -- '--app-version 2.2' "$t/real5/stub/log") || fail "a release command without --app-version"
 
 echo "acceptance-m7: ok"
