@@ -35,6 +35,7 @@ case "$1 ${2:-}" in
   "secrets init") mkdir -p "$XDG_DATA_HOME/xless/vault"; echo '{"version":2,"entries":[{"name":"ASC_KEY_P8@ZZZZZ99999","sealed":"q83vEjRWeJA="}]}' > "$XDG_DATA_HOME/xless/vault/secrets.vault" ;;
   "unlock "*) touch "$S/unlocked"; echo "The secret store is unlocked for the commands of this terminal." ;;
   "lock "*) rm -f "$S/session" "$S/unlocked"; echo "Locked." ;;
+  "secrets lock") rm -f "$S/unlocked"; echo "Locked." ;;
   "secrets list"|"team use"|"store validate"|"store push"|"testflight testers"|"builds list"|"devices disable"|"profiles delete"|"certs revoke"|"keys revoke") echo "ok: $*" ;;
   "auth status")
     if [[ -e "$S/session" ]]; then state=kept; else state=none; fi
@@ -66,7 +67,8 @@ case "$1 ${2:-}" in
     else echo "Plan: 9 steps"; fi ;;
   "provision apply") if [[ -e "$S/provisioned" ]]; then touch "$S/applied2"; echo "Nothing to do."; else touch "$S/provisioned"; echo "Done: 9 steps."; fi ;;
   "run "*)
-    [[ ! -e "$S/approved" ]] || { echo "ERROR ITMS-90186: Invalid Pre-Release Train. The train version '1.0' is closed for new build submissions" >&2; exit 1; }
+    # (Apple takes no build of an approved version's train: only a build that uploads nothing goes on)
+    [[ ! -e "$S/approved" || " $* " == *" --to package "* ]] || { echo "ERROR ITMS-90186: Invalid Pre-Release Train. The train version '1.0' is closed for new build submissions" >&2; exit 1; }
     if [[ " $* " == *" --docker "* ]]; then
       half=build; [[ " $* " != *" --from sign "* ]] || half=sign
       echo "$half" > "$S/container"; sleep 2.5; rm -f "$S/container"
@@ -75,7 +77,10 @@ case "$1 ${2:-}" in
       env | grep -q '^ASC_KEY_P8=' && { echo "a secret in my environment" >&2; exit 9; }
       if [[ "${STUB_RUN_FAIL_ONCE:-0}" == 1 && ! -e "$S/failed-once" ]]; then touch "$S/failed-once"; echo "upload failed" >&2; exit 1; fi
       if [[ "${STUB_LEAK_ENV:-0}" == 1 ]]; then env ASC_KEY_P8=leaked python3 -I -c 'import time; time.sleep(2)'; else sleep 1.5; fi
-      echo "==> TestFlight: build number $XLESS_BUILD_NUMBER"; leak
+      if [[ " $* " == *" --to package "* ]]; then   # (a real app: no tester or review contact of the kit's, a signing identity)
+        echo "==> packaged $2/build/RealAppProduct.ipa (com.realapp.secret), build $XLESS_BUILD_NUMBER"
+        echo "signed with Apple Distribution: Ada Lovelace Personal (ZZZZZ99999)"; leak | head -5
+      else echo "==> TestFlight: build number $XLESS_BUILD_NUMBER"; leak; fi
     fi ;;
   "release submit")
     [[ " $* " =~ \ --build\ 1\.0\+[0-9]+\  ]] || { echo "[account] the pre-flight failed: version 1.0 has no build" >&2; exit 21; }
@@ -122,7 +127,15 @@ case "$1" in
 esac
 STUB
 printf '#!/bin/sh\necho "No coredumps found."\n' > "$t/bin/coredumpctl"
-printf '#!/bin/sh\nexit 0\n' > "$t/bin/keyctl"
+# STUB_KEYRING: a key xless left in the kernel keyring: the store's (vault) or the Apple ID session's (session)
+cat > "$t/bin/keyctl" <<'STUB'
+#!/bin/sh
+case "${STUB_KEYRING:-}" in
+  vault) echo " 123456789 --alswrv  1000  1000   \_ user: xless-vault:0f0f" ;;
+  session) echo " 123456790 --alswrv  1000  1000   \_ user: xless-apple-session-key" ;;
+esac
+exit 0
+STUB
 # the watchers pause half a second and a second between two looks: what they say would land on a person's prompt
 cat > "$t/bin/sleep" <<'STUB'
 #!/bin/sh
@@ -155,7 +168,7 @@ kit() {   # NAME ARGS…: runs the kit in scenario NAME (its own state, stub acc
     XDG_CONFIG_HOME="$t/$name/home/.config" STUB_DIR="$t/$name/stub" REAL_XLESS="$real" \
     XLESS_M7_RECORD="$t/$name/record.md" XLESS_M7_HUMAN=auto XLESS_M7_TEAM=ZZZZZ99999 "${cfg[@]}" \
     ${XLESS_M7_APP_VERSION:+XLESS_M7_APP_VERSION=$XLESS_M7_APP_VERSION} XLESS_M7_PUBLISH_POLL=0 \
-    STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_PUBLISH_LAG="${STUB_PUBLISH_LAG:-0}" STUB_KEYRING="${STUB_KEYRING:-}" \
+    STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_PUBLISH_LAG="${STUB_PUBLISH_LAG:-0}" ${STUB_KEYRING:+STUB_KEYRING=$STUB_KEYRING} \
     STUB_LOGIN_FAIL="${STUB_LOGIN_FAIL:-0}" STUB_SAVED_SESSION="${STUB_SAVED_SESSION:-0}" STUB_LEAK_ENV="${STUB_LEAK_ENV:-0}" STUB_LEAK_TRACE="${STUB_LEAK_TRACE:-0}" STUB_LIVE_FAIL="${STUB_LIVE_FAIL:-0}" \
     STUB_NO_REDACT="${STUB_NO_REDACT:-0}" STUB_LEAK_DOCKER="${STUB_LEAK_DOCKER:-0}" STUB_SIGNING_KEY="${STUB_SIGNING_KEY:-}" STUB_RUN_FAIL_ONCE="${STUB_RUN_FAIL_ONCE:-0}" STUB_ODD_VOLUME_ONCE="${STUB_ODD_VOLUME_ONCE:-0}" \
     ${DEVICE:+XLESS_M7_DEVICE_UDID=$DEVICE} ${DOCKER_CONTEXT:+DOCKER_CONTEXT=$DOCKER_CONTEXT} \
@@ -227,7 +240,9 @@ if grep -v '^colima-xless \|^- context$' "$t/main/stub/contexts"; then fail "ste
 for c in 'team list --verbose' 'keys list --team <redacted> --verbose' 'apps list --team <redacted> --verbose'; do
   grep -qF "\`xless $c\`: 3 trace line(s), 0 finding(s)" "$r" || fail "the trace of '$c' was not scanned: $(grep 'trace line' "$r")"
 done
-grep -q 'no xless key after xless lock' "$r" || fail "the keyring was not checked"
+grep -q 'nothing held after xless secrets lock, xless auth logout and xless lock' "$r" || fail "the keyring was not checked"
+order="$(grep -E '^(secrets lock|auth logout|lock)' "$t/main/stub/log" | tail -3 | tr '\n' '|')"
+[[ "$order" == "secrets lock|auth logout|lock|" ]] || fail "the lock checks ran as: $order"
 [[ $(calls main '^auth login') == 1 && $(calls main '^unlock') == 1 ]] || fail "asked again after App Review: $(calls main '^auth login') sign-ins, $(calls main '^unlock') unlocks"
 clean_record main
 kit main
@@ -387,9 +402,11 @@ grep -q '^live-check .*--app com.realapp.secret' "$t/real/stub/log" || fail "the
 grep -q 'the app <redacted>  <redacted> (<redacted>)' "$t/real/record.md" || fail "the app's line of the contract check: $(grep -n 'the app ' "$t/real/record.md")"
 [[ -f "$t/real/home/.local/state/xless-m7-real-app/state" ]] || fail "--real-app does not keep its state in xless-m7-real-app"
 clean_real_record real
-# Approved: published once (--dir, --json), then released.
+# Approved: published once (--dir, --json), then released; then steps 7 and 9, with a watched build that is signed and
+# packaged, and uploads nothing (--run, kept from now on).
 echo PENDING_DEVELOPER_RELEASE > "$t/real/stub/review"
-MINIMAL=1 kit real --real-app "$ra"
+MINIMAL=1 kit real --real-app "$ra" --run "$t/real/home/realproj"
+[[ $code == 0 ]] || fail "--real-app to the end: exit $code: $(tail -5 "$t/real/err")"
 grep -q '^| 6 | .* | \*\*PASS\*\* — approved (Pending Developer Release), then released by xless release publish (READY_FOR_SALE after)' "$t/real/record.md" \
   || fail "step 6 not PASS: $(grep '^| 6 |' "$t/real/record.md")"
 [[ $(calls real '^release publish .*--dir .*realproj/appstore .*--json') == 1 ]] || fail "not published once, with --dir and --json: $(grep '^release publish' "$t/real/stub/log")"
@@ -420,6 +437,40 @@ echo READY_FOR_SALE > "$t/real6/stub/review"
 MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appstore"
 grep -q '^| 6 | .* | \*\*PASS\*\*' "$t/real6/record.md" || fail "a publish whose state moved later: $(grep '^| 6 |' "$t/real6/record.md")"
 [[ $(calls real6 '^release publish') == 1 ]] || fail "published again after the state moved"
+for i in 7 9; do grep -q "^| $i | .* | \*\*PASS\*\*" "$t/real/record.md" || fail "real step $i: $(grep "^| $i |" "$t/real/record.md")"; done
+[[ $(calls real '^run .*realproj --to package') == 1 ]] || fail "the watched build did not run once with --to package: $(grep '^run' "$t/real/stub/log")"
+order="$(grep -E '^(secrets lock|auth logout|lock)' "$t/real/stub/log" | tail -3 | tr '\n' '|')"
+[[ "$order" == "secrets lock|auth logout|lock|" ]] || fail "the lock checks ran as: $order"
+grep -q 'nothing held after xless secrets lock, xless auth logout and xless lock' "$t/real/record.md" || fail "the lock checks are not recorded"
+grep -q 'Processes watched' <(sed -n '/^### 7\./,/^### 9\./p' "$t/real/record.md") || fail "the build of the real-app run was not watched"
+grep -q '^| 7 | .*(vault strings: not checked)' "$t/real/record.md" || fail "a store that is no vault: $(grep '^| 7 |' "$t/real/record.md")"
+grep -q 'From the submission of this version to its release' "$t/real/record.md" || fail "step 9's question is not the real app's"
+grep -q '\$ xless run <project> --to package' "$t/real/record.md" || fail "the build's command is not recorded with <project>: $(grep -n 'xless run' "$t/real/record.md")"
+clean_real_record real
+MINIMAL=1 kit real --real-app "$ra"
+[[ $code == 0 && $(calls real '^run ') == 1 ]] || fail "a run after everything is done: exit $code, $(calls real '^run ') build(s)"
+# A secret in the build's environment, a key file in the project, a store or session key left in the keyring: each fails
+# step 7.
+real_app_fixture rleak; echo PENDING_DEVELOPER_RELEASE > "$t/rleak/stub/review"
+STUB_LEAK_ENV=1 MINIMAL=1 kit rleak --real-app "$t/rleak/home/realproj/appstore" --run "$t/rleak/home/realproj"
+[[ $code == 1 ]] && grep -q 'FOUND .*environment variable ASC_KEY_P8' "$t/rleak/record.md" || fail "a secret in the build's environment passed: exit $code"
+! grep -q leaked "$t/rleak/record.md" || fail "the leaked value was recorded"
+real_app_fixture rfile; echo PENDING_DEVELOPER_RELEASE > "$t/rfile/stub/review"
+printf -- '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' > "$t/rfile/home/realproj/AuthKey_TEST.p8"
+mkdir -p "$t/rfile/home/otherclient"; echo x > "$t/rfile/home/otherclient/AuthKey_OTHER.p8"   # another project's: counted, its path not recorded
+MINIMAL=1 kit rfile --real-app "$t/rfile/home/realproj/appstore"
+[[ $code == 1 ]] && grep -q '^<project>/AuthKey_TEST.p8$' "$t/rfile/record.md" || fail "a key file in the project passed: exit $code"
+grep -q '1 other key file(s) under \$HOME' "$t/rfile/record.md" && ! grep -q otherclient "$t/rfile/record.md" || fail "a key file of another project: $(grep -n 'other\|AuthKey' "$t/rfile/record.md")"
+grep -q 'otherclient/AuthKey_OTHER.p8' "$t/rfile/err" || fail "the other key file is not shown on the terminal"
+grep -q 'No build was watched: give --run' "$t/rfile/record.md" || fail "without --run, the missing build is not noted"
+for k in vault session; do
+  real_app_fixture "rkey$k"; echo PENDING_DEVELOPER_RELEASE > "$t/rkey$k/stub/review"
+  STUB_KEYRING=$k MINIMAL=1 kit "rkey$k" --real-app "$t/rkey$k/home/realproj/appstore"
+  [[ $code == 1 ]] && grep -q '^| 7 | .* | \*\*FAIL\*\*' "$t/rkey$k/record.md" || fail "an xless $k key left in the keyring passed step 7"
+done
+grep -q 'After xless secrets lock the kernel keyring still holds' "$t/rkeyvault/record.md" || fail "the store's key after secrets lock is not named"
+grep -q 'After xless auth logout the kernel keyring still holds' "$t/rkeysession/record.md" || fail "the session's key after auth logout is not named"
+! grep -q 'After xless secrets lock' "$t/rkeysession/record.md" || fail "a session key was taken for the store's"
 # XLESS_M7_APP_VERSION: the version in review, for every release command.
 real_app_fixture real5; XLESS_M7_APP_VERSION=2.2 MINIMAL=1 kit real5 --real-app "$t/real5/home/realproj/appstore"
 grep -q '^release status .*--app-version 2.2' "$t/real5/stub/log" || fail "XLESS_M7_APP_VERSION was not passed"

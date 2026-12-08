@@ -858,22 +858,68 @@ step6() {
   fi
 }
 
+# PATTERN: the lines of the kernel keyring (/proc/keys, and keyctl show @s and @u where keyctl is installed) that name it;
+# nothing when none does.
+keyring_holds() {
+  { grep -iF -- "$1" /proc/keys 2>/dev/null || true
+    if command -v keyctl >/dev/null 2>&1; then keyctl show @s 2>/dev/null; keyctl show @u 2>/dev/null; fi; } | grep -iF -- "$1" || true
+}
+
 step7() {
-  local ok=1 found vault keyring scan
+  local ok=1 found vault keyring scan vault_note="" rc
   vault="$(vault_file)"
   # 1. secret files under $HOME
   found="$(secret_files)"
-  if [[ -n "$found" ]]; then note "Key files under \$HOME (outside the store):"; printf '%s\n' "$found" | redact >> "$(frag)"; ok=0; else note "No key file under \$HOME but the store ($vault)."; fi
+  if [[ -z "$found" ]]; then note "No key file under \$HOME but the store ($vault)."
+  elif [[ $REAL == 1 ]]; then
+    # a real machine's home: the paths of the app's own project are recorded; other projects' are shown on the terminal
+    # only, and counted (their names are not the record's to publish)
+    local own others
+    own="$(printf '%s\n' "$found" | tidy_paths | grep -E '^<(project|appstore)>/' || true)"
+    others="$(printf '%s\n' "$found" | tidy_paths | grep -c -v -E '^<(project|appstore)>/' || true)"
+    say "Key files under \$HOME (outside the store):"; printf '%s\n' "$found" >&2
+    if [[ -n "$own" ]]; then note "Key files in the app's project:"; printf '%s\n' "$own" | redact >> "$(frag)"; fi
+    [[ "$others" == 0 ]] || note "$others other key file(s) under \$HOME (outside the store and the app's project): listed on the terminal, not recorded."
+    ok=0
+  else note "Key files under \$HOME (outside the store):"; printf '%s\n' "$found" | redact >> "$(frag)"; ok=0; fi
   # 2. no key material in the vault's strings
   if [[ -f "$vault" ]]; then
     scan="$( { if command -v strings >/dev/null 2>&1; then strings -n 8 "$vault"; else grep -a -o -E '[[:print:]]{8,}' "$vault"; fi; } |
       grep -c -E 'PRIVATE KEY|MIGHAgEAMBMGByqGSM49|MHcCAQEE|MIIEvQIBADANBgkqhkiG9w0BAQEF|MIIEpAIBAAKCAQEA|eyJ[A-Za-z0-9_-]+\.' || true)"
     note "strings on the store: $scan line(s) with key material or a token."
     [[ "$scan" == 0 ]] || ok=0
+  elif [[ $REAL == 1 ]]; then
+    # a real machine's store may be the system keychain or a credential helper (xless secrets migrate): no file to read
+    note "No vault at $vault: the store is not the vault (xless secrets migrate moves it), strings not run."
+    vault_note=" (vault strings: not checked)"
   else note "No store at $vault."; ok=0; fi
-  # 3. process environments during the runs of steps 5 and 8
-  note "Processes during xless run (step 5): $(state_get watch.5 || echo '?') finding(s); during xless run --docker (step 8): $(state_get watch.8 || echo 'not run yet') finding(s)."
-  [[ "$(state_get watch.5)" == 0 ]] || ok=0
+  # 3. process environments: during the runs of steps 5 and 8; with --real-app, during the release commands of step 6 and
+  # a build of the app that signs and packages with the store and uploads nothing (Apple takes no build of an approved
+  # version's train)
+  if [[ $REAL == 1 ]]; then
+    note "Processes during the release commands (step 6): $(state_get watch.6 || echo '?') finding(s)."
+    [[ "$(state_get watch.6)" == 0 ]] || ok=0
+    if [[ -n "$RUN_TARGET" && -z "$(state_get watch.run)" ]]; then
+      local run_args=("$RUN_TARGET"); [[ -d "$RUN_TARGET" ]] || run_args=(--config "$RUN_TARGET")
+      unlock_store
+      start_watch "$DIR/watch.7"
+      set +e; XLESS_BUILD_NUMBER="$(next_build)" xl run "${run_args[@]}" --to package; rc=$?; set -e
+      stop_watch
+      watch_summary "$DIR/watch.7" || true
+      [[ $rc == 0 ]] || { result 7 FAIL "xless run ${run_args[*]} --to package exited with $rc (run the script again)"; return 1; }
+      state_set watch.run "$(grep -c '^FOUND ' "$DIR/watch.7" || true)"
+    fi
+    if [[ -n "$(state_get watch.run)" ]]; then
+      note "Processes during xless run --to package: $(state_get watch.run) finding(s)."
+      # a build that showed a secret is built again by the next run (once the cause is fixed)
+      [[ "$(state_get watch.run)" == 0 ]] || { ok=0; state_set watch.run ""; }
+    else
+      note "No build was watched: give --run <project> to watch one (signs and packages, uploads nothing)."
+    fi
+  else
+    note "Processes during xless run (step 5): $(state_get watch.5 || echo '?') finding(s); during xless run --docker (step 8): $(state_get watch.8 || echo 'not run yet') finding(s)."
+    [[ "$(state_get watch.5)" == 0 ]] || ok=0
+  fi
   # 4. core dumps since the run started
   if command -v coredumpctl >/dev/null 2>&1; then
     found="$(coredumpctl list --no-pager --since "$(state_get started_local)" 2>&1 | grep -v -i -E 'no coredumps found|^$' || true)"
@@ -895,13 +941,24 @@ step7() {
     ok=0
     for found in login commands lines findings; do state_set "trace.$found" ""; done   # scanned again by the next run
   fi
-  # 6. nothing is held after xless lock: the agent, and the kernel keyring
+  # 6. nothing is held after each of xless secrets lock (the store), xless auth logout (the session) and xless lock (both):
+  # what xless auth status says (the agent), and the kernel keyring
+  local held_ok=1
+  xl secrets lock || true
+  if [[ "$(held store)" == unlocked ]]; then note "The store is still unlocked after xless secrets lock."; held_ok=0; fi
+  keyring="$(keyring_holds 'xless-vault:')"
+  if [[ -n "$keyring" ]]; then note "After xless secrets lock the kernel keyring still holds:"; printf '%s\n' "$keyring" | redact >> "$(frag)"; held_ok=0; fi
+  xl auth logout || true
+  if session_kept; then note "A session is still kept after xless auth logout."; held_ok=0; fi
+  keyring="$(keyring_holds 'xless-apple-session')"
+  if [[ -n "$keyring" ]]; then note "After xless auth logout the kernel keyring still holds:"; printf '%s\n' "$keyring" | redact >> "$(frag)"; held_ok=0; fi
   xl lock || true
-  if session_kept; then note "A session is still kept after xless lock."; ok=0; fi
-  if [[ "$(held store)" == unlocked ]]; then note "The store is still unlocked after xless lock."; ok=0; fi
-  keyring="$( { grep -i xless /proc/keys 2>/dev/null || true; if command -v keyctl >/dev/null 2>&1; then keyctl show @s 2>/dev/null; keyctl show @u 2>/dev/null; fi; } | grep -i xless || true)"
-  if [[ -n "$keyring" ]]; then note "The kernel keyring still holds:"; printf '%s\n' "$keyring" | redact >> "$(frag)"; ok=0; else note "The kernel keyring holds no xless key after xless lock."; fi
-  if [[ $ok == 1 ]]; then result 7 PASS "no secret file, store opaque, no secret in processes, no core dump, clean traces and keyring"; return 0; fi
+  if session_kept; then note "A session is still kept after xless lock."; held_ok=0; fi
+  if [[ "$(held store)" == unlocked ]]; then note "The store is still unlocked after xless lock."; held_ok=0; fi
+  keyring="$(keyring_holds xless)"
+  if [[ -n "$keyring" ]]; then note "After xless lock the kernel keyring still holds:"; printf '%s\n' "$keyring" | redact >> "$(frag)"; held_ok=0; fi
+  if [[ $held_ok == 1 ]]; then note "Agent and kernel keyring: nothing held after xless secrets lock, xless auth logout and xless lock."; else ok=0; fi
+  if [[ $ok == 1 ]]; then result 7 PASS "no secret file, $([[ -n "$vault_note" ]] || printf 'store opaque, ')no secret in processes, no core dump, clean traces, nothing held after secrets lock, auth logout and lock${vault_note}"; return 0; fi
   result 7 FAIL "see the findings above"; return 1
 }
 
@@ -959,6 +1016,12 @@ step8() {
 }
 
 step9() {
+  if [[ $REAL == 1 ]]; then
+    if ask_yes "From the submission of this version to its release, did you open developer.apple.com or appstoreconnect.apple.com in a browser (China mainland's App Compliance declarations included)?"; then
+      result 9 FAIL "a portal was opened in a browser between the submission and the release"; return 1
+    fi
+    result 9 PASS "no portal opened from the submission to the release (the maintainer's word)"; return 0
+  fi
   if ask_yes "At any step, did you open developer.apple.com or appstoreconnect.apple.com in a browser?"; then
     result 9 FAIL "a portal was opened in a browser"; return 1
   fi
