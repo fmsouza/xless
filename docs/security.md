@@ -768,6 +768,42 @@ secrets, not code that means harm ([a build that means harm](#a-build-that-means
 And to type the passphrase on a terminal that the build never had: `xless run <dir> --to finalize`, `wsl --terminate <name>`, then
 `xless run <dir> --from sign`.
 
+#### A build started by Windows
+
+Planned ([#200](https://github.com/fmsouza/xless/issues/200)): `xless run` on Windows that builds in a WSL 2 distribution of xless's own.
+The Windows xless starts no program yet ([above](#windows)), and nothing makes that distribution yet. What exists is the Linux half:
+`xless run --started-by-windows <dir>`, hidden, for the Windows xless to start in a distribution made as [a distribution for
+builds](#a-distribution-for-builds) says, plus `[automount] mountFsTab=false`, `[gpu] enabled=false` and `[user] default=xless`, with
+the Linux xless installed by root at `/opt/xless` (`install.sh --prefix /opt/xless`). What is settled of it, and what is not:
+[research/wsl-builds.md](research/wsl-builds.md).
+
+Before it starts anything, it checks, and refuses with every fact that does not hold:
+
+1. The kernel is WSL 2's.
+2. `/etc/wsl.conf` says those six settings so that WSL reads them for certain ([read strictly](research/wsl-builds.md#the-design)),
+   and it, `/etc` and `/` are root's, writable by root alone, and no links.
+3. Interop is off (the sockets of `/run/WSL`, as above); what cannot be read counts as on.
+4. Nothing of Windows is mounted, read-only either (`9p`, `virtiofs`, `drvfs` in `/proc/self/mountinfo`): reading Windows' files is a
+   way to them too.
+5. There is no `/dev/dxg` (the GPU is not shared).
+6. It does not run as root, its user is in no `sudo`, `admin` or `wheel` group, and there is no `sudo`.
+7. The xless that runs is `/opt/xless/bin/xless`, no link, and it and every directory above it are root's, writable by root alone.
+8. There is no secret store of this user in the distribution: the Windows store is the only one.
+
+Then it **builds only**: one process, `xless ship … --to finalize` at most, under the [filter](#in-wsl), with no secret variable (of its
+environment only the system's and xless's own that name none), no store opened, no `auth status`, nothing asked, and what it left
+running ended after it. Neither `testflight.env` nor `XLESS_SELF` is read: what builds is the xless that was checked. **It does not
+sign** while a question of [research/wsl-builds.md](research/wsl-builds.md#to-settle-before-it-may-sign) is open: anything past
+`finalize` is refused.
+
+**What build code can reach there:** everything the user `xless` may read and write in the distribution: the project, the user's
+home and its startup files (which nothing of xless's runs: `wsl.exe --exec` starts no shell); the network as WSL gives it (in mirrored
+mode, the services on Windows' `localhost` too); WSLg's sockets, where you have WSL's GUI apps on; and the kernel that every
+distribution shares. **Not:** Windows' drives (none is mounted, and the tools get no vsock socket; whether code that is not a tool of
+xless's can still reach their 9P share is [a question](research/wsl-builds.md#drives-over-vsock)), Windows programs (interop off and
+the filter; it cannot become root: no `sudo`, `no_new_privs`), the Windows secret store (nothing of it crosses in this run), and xless
+itself (root's). **Still open:** any program of yours on Windows can be root in it (`wsl -d xless -u root`), as in any distribution.
+
 ## The build and your secrets
 
 An app's build runs code you did not write. What that code can reach depends on how it is built:
