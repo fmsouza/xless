@@ -6,7 +6,8 @@ prepares the Xcode pack that the image builds with (without `--docker`, `xless s
 every container of a run gets read-only. Everything is built on your machine: xless never pulls an image of its own from
 a registry, and never pushes one. (`docker build` fetches what its Dockerfiles start `FROM` when that is not on the
 machine: Swift's image from Docker Hub for the xless image. The kits start from the local xless
-image.)
+image.) Whether Docker mode should give way to full native Linux builds is evaluated, not decided:
+[research/native-linux-builds.md](research/native-linux-builds.md).
 
 ## What there is
 

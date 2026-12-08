@@ -15,7 +15,8 @@ without `--docker` only where what it needs is installed: an Xcode pack and rust
 Build, the Xcode tool shims, Node, Ruby, Bundler and `hermesc` (React Native). A native setup on a bare host prepares no
 Swift Build part, so React Native builds there with `--docker` only. Elsewhere the run names what is missing and stops
 (exit 2). A container of a kit's image has it all ([images.md](images.md#using-the-image-directly)).
-[On a Mac](#tauri-cargo-and-react-native-apps-on-a-mac) they build natively.
+[On a Mac](#tauri-cargo-and-react-native-apps-on-a-mac) they build natively. What a bare host would need for those apps, and at
+what cost: [research/native-linux-builds.md](research/native-linux-builds.md#what-native-linux-lacks).
 
 ## What it needs
 
