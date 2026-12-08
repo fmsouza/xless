@@ -152,6 +152,7 @@
 + Sources/XlessAppleID/PBKDF2.swift
 + Sources/XlessAppleID/PortalAuthKeys.swift
 + Sources/XlessAppleID/PortalBundleIDs.swift
++ Sources/XlessAppleID/PortalCapabilities.swift
 + Sources/XlessAppleID/PortalIdentifiers.swift
 + Sources/XlessAppleID/PortalWebClient.swift
 + Sources/XlessAppleID/SignInModels.swift

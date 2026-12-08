@@ -239,7 +239,6 @@ public struct PortalBundleIDs: Sendable {
     /// The PATCH body: the bundle ID as Apple sent it (attributes without the `~permissions…` ones, plus `teamId`), with
     /// every capability reduced to its writable attributes (`enabled`, `settings`) and the one for `kind` set to `ids`.
     static func patchBody(document: [String: Any], kind: PortalLinkedKind, ids: [String], enabled: Bool, teamID: String, bundle: String) throws -> Data {
-        let resource = document["data"] as? [String: Any] ?? [:]
         var capabilities = try capabilities(document: document, bundle: bundle)
         let linked: [String: Any] = ["data": ids.map { ["type": kind.relationship, "id": $0] }]
         if let i = capabilities.firstIndex(where: { capabilityType($0) == kind.capability }) {
@@ -258,9 +257,16 @@ public struct PortalBundleIDs: Sendable {
             throw XlessError(.account, "\(bundle) does not have the \(kind.capabilityName) capability, so no \(kind.noun) can be assigned to it; nothing was sent",
                              fix: "enable it first with `xless bundle-ids capabilities \(bundle) enable \(kind.capability)` (or let `xless sign` enable it), then re-run")
         }
+        return try envelope(document: document, capabilities: capabilities, teamID: teamID)
+    }
+
+    /// The capabilities (as `capabilities(document:bundle:)` gives them) reduced to their writable attributes, in the
+    /// bundle ID's envelope with `teamId`: the bundle ID as Apple sent it, attributes without the `~permissions…` ones.
+    static func envelope(document: [String: Any], capabilities: [[String: Any]], teamID: String) throws -> Data {
+        let resource = document["data"] as? [String: Any] ?? [:]
         // Each capability as App Store Connect CLI sends it back: its id, type, relationships, and only the writable
         // attributes it has (`enabled`, `settings`).
-        capabilities = capabilities.map { capability in
+        let capabilities = capabilities.map { capability in
             var out = capability.filter { ["id", "type", "attributes", "relationships"].contains($0.key) }
             if let attributes = capability["attributes"] as? [String: Any] {
                 out["attributes"] = attributes.filter { $0.key == "enabled" || $0.key == "settings" }
@@ -273,5 +279,45 @@ public struct PortalBundleIDs: Sendable {
         relationships["bundleIdCapabilities"] = ["data": capabilities]
         let data: [String: Any] = ["id": resource["id"] ?? "", "type": "bundleIds", "attributes": attributes, "relationships": relationships]
         return try JSONSerialization.data(withJSONObject: ["data": data], options: [.sortedKeys])
+    }
+
+    /// A capability ID xless sends: 1–64 upper-case letters, digits and `_` (`INCREASED_MEMORY_LIMIT`).
+    static func isCapabilityID(_ id: String) -> Bool {
+        (1...64).contains(id.count) && id.unicodeScalars.allSatisfy { ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }
+    }
+
+    /// The PATCH body that enables capability `capabilityID`: the graph as Apple sent it plus that capability enabled,
+    /// flipped in place when it is listed (disabled), appended (with no setting and no `id`, as the App Groups add) otherwise.
+    static func enableBody(document: [String: Any], capabilityID: String, teamID: String, bundle: String) throws -> Data {
+        guard isCapabilityID(capabilityID) else {
+            throw XlessError(.account, "refused to send a capability ID that is not upper-case letters, digits and _", fix: "this is a bug in xless; please report it")
+        }
+        var capabilities = try capabilities(document: document, bundle: bundle)
+        let matching = capabilities.indices.filter { capabilityType(capabilities[$0]) == capabilityID }
+        guard matching.count <= 1 else { throw unsafe(bundle, "listed \(capabilityID) twice") }
+        if let i = matching.first {
+            var attributes = capabilities[i]["attributes"] as? [String: Any] ?? [:]
+            attributes["enabled"] = true
+            if attributes["settings"] == nil || attributes["settings"] is NSNull { attributes["settings"] = [Any]() }
+            capabilities[i]["attributes"] = attributes
+        } else {
+            capabilities.append(["type": "bundleIdCapabilities",
+                                 "attributes": ["enabled": true, "settings": [Any]()],
+                                 "relationships": ["capability": ["data": ["type": "capabilities", "id": capabilityID]]]])
+        }
+        return try envelope(document: document, capabilities: capabilities, teamID: teamID)
+    }
+
+    /// Whether capability `id` is enabled on the bundle ID; nil when it is not listed. Throws when the list is incomplete
+    /// or lists it twice or without `enabled`.
+    static func capabilityEnabled(document: [String: Any], id: String, bundle: String) throws -> Bool? {
+        let id = id.uppercased()
+        let matching = try capabilities(document: document, bundle: bundle).filter { capabilityType($0) == id }
+        guard let capability = matching.first else { return nil }
+        guard matching.count == 1 else { throw unsafe(bundle, "listed \(id) twice") }
+        guard let enabled = ((capability["attributes"] as? [String: Any])?["enabled"] as? NSNumber)?.boolValue else {
+            throw unsafe(bundle, "did not say whether \(id) is enabled")
+        }
+        return enabled
     }
 }
