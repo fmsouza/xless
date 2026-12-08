@@ -85,12 +85,18 @@ public struct ASCClient: Sendable {
     public var issuerID: String { credentials.issuerID }
     /// The longest `Retry-After` waited for. A longer one (the hourly budget is spent) fails at once, saying how long.
     static let maxRetryAfter = 60
+    /// App Store Connect now and then refuses a valid key for a moment (401 NOT_AUTHORIZED a few minutes after the same
+    /// key worked, with a correct clock). A signed request is tried this many more times, each with a new token, before
+    /// its 401 stands: a key that is really wrong still fails within seconds.
+    let unauthorizedRetries: Int
+    static let unauthorizedWait = Duration.seconds(5)
 
     public init(credentials: ASCCredentials, transport: HTTPTransport = URLSessionTransport(),
                 baseURL: URL = URL(string: "https://api.appstoreconnect.apple.com")!,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-                rateLimits: ASCRateLimitMonitor = ASCRateLimitMonitor()) {
+                rateLimits: ASCRateLimitMonitor = ASCRateLimitMonitor(), unauthorizedRetries: Int = 2) {
         self.credentials = credentials; self.transport = transport; self.baseURL = baseURL; self.sleep = sleep; self.rateLimits = rateLimits
+        self.unauthorizedRetries = unauthorizedRetries
     }
 
     func get<T: Decodable>(_ path: String, query: [(String, String)] = []) async throws -> T {
@@ -145,7 +151,7 @@ public struct ASCClient: Sendable {
 
     func exchange(_ method: String, _ path: String, query: [(String, String)], body: Data?, maxAttempts: Int) async throws -> (Data, HTTPURLResponse) {
         let url = url(path, query: query)
-        return try await withRetry(maxAttempts: maxAttempts, method: method, path: path) {
+        return try await withRetry(maxAttempts: maxAttempts, method: method, path: path, signed: true) {
             var req = URLRequest(url: url)
             req.httpMethod = method
             req.setValue("Bearer \(try JWT.appStoreConnect(credentials))", forHTTPHeaderField: "Authorization")
@@ -163,7 +169,7 @@ public struct ASCClient: Sendable {
     func download(_ path: String, query: [(String, String)] = [], accept: String,
                          open: () throws -> @Sendable (Data) throws -> Void) async throws {
         let url = url(path, query: query)
-        _ = try await withRetry(maxAttempts: Self.maxAttempts, method: "GET", path: path) {
+        _ = try await withRetry(maxAttempts: Self.maxAttempts, method: "GET", path: path, signed: true) {
             var req = URLRequest(url: url)
             req.httpMethod = "GET"
             req.setValue("Bearer \(try JWT.appStoreConnect(credentials))", forHTTPHeaderField: "Authorization")
@@ -195,9 +201,11 @@ public struct ASCClient: Sendable {
         return comps.url!
     }
 
-    func withRetry(maxAttempts: Int = ASCClient.maxAttempts, method: String? = nil, path: String? = nil,
+    /// `signed`: `op` signs each attempt with a new token, so a 401 is worth `unauthorizedRetries` more tries.
+    func withRetry(maxAttempts: Int = ASCClient.maxAttempts, method: String? = nil, path: String? = nil, signed: Bool = false,
                    _ op: () async throws -> (Data, HTTPURLResponse)) async throws -> (Data, HTTPURLResponse) {
         var attempt = 0
+        var unauthorizedLeft = signed ? unauthorizedRetries : 0
         while true {
             attempt += 1
             let result: (Data, HTTPURLResponse)
@@ -211,6 +219,11 @@ public struct ASCClient: Sendable {
                 rateLimits.record(limit)
             }
             if (200..<300).contains(response.statusCode) { return result }
+            if response.statusCode == 401, unauthorizedLeft > 0, attempt < maxAttempts {
+                unauthorizedLeft -= 1
+                try await sleep(Self.unauthorizedWait)
+                continue
+            }
             let retryAfter = response.statusCode == 429 ? response.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } : nil
             let retryable = response.statusCode == 429 || response.statusCode >= 500
             if !retryable || attempt >= maxAttempts || (retryAfter ?? 0) > Self.maxRetryAfter {

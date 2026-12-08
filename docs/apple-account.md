@@ -1192,7 +1192,7 @@ session was kept). For the App Store Connect API, the fix depends on the status:
 
 | Status | Fix |
 |---|---|
-| 401 | The key was revoked, `ASC_ISSUER_ID` is not its issuer, or the machine's clock is off. |
+| 401 | The key was revoked, `ASC_ISSUER_ID` is not its issuer, or the machine's clock is off. App Store Connect also refuses a good key for a moment now and then, so a signed request's 401 is tried twice more, 5 seconds apart and each time with a new token, before it is reported. |
 | 403 | The key's role is too narrow: the fix names the role the request needs (Admin for users and certificates, identifiers, devices and profiles; Finance or Sales for their reports; Customer Support for customer reviews; App Manager for the app's own resources) and how to create a key with it (`xless auth api-key create --role <ROLE>`). |
 | 404 | No such resource: check the ID, and that it belongs to the key's team. |
 | 409 | A conflict: the fix names the field Apple refused (`name`, `identifier`, …). |

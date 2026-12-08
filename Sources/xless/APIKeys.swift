@@ -229,7 +229,8 @@ enum APIKeyVerification {
     static func verifier(transport: HTTPTransport, unauthorizedRetries: Int = 0, wait: Duration = .seconds(5),
                          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) -> APIKeyVerifier {
         { credentials in
-            let client = ASCClient(credentials: credentials, transport: transport, sleep: sleep)
+            // This loop is the retry for a 401 here, with its own count and wait: the client's own would multiply it.
+            let client = ASCClient(credentials: credentials, transport: transport, sleep: sleep, unauthorizedRetries: 0)
             var left = unauthorizedRetries
             while true {
                 do {

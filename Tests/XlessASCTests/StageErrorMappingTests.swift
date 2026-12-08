@@ -11,7 +11,7 @@ private func mapped(_ stage: Stage, _ op: () async throws -> Void) async -> Xles
 }
 
 @Test func raw401FromClientBecomesStageErrorWithCredentialsHint() async {
-    let t = MockTransport([(401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED","title":"Authentication credentials are missing or invalid."}]}"#)])
+    let t = MockTransport(Array(repeating: (401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED","title":"Authentication credentials are missing or invalid."}]}"#), count: ASCClient.maxAttempts))
     let client = ASCClient(credentials: testCreds, transport: t, sleep: { _ in })
     let e = await mapped(.sign) { let _: ASCDocument<[ASCRef]> = try await client.get("/v1/certificates") }
     #expect(e?.stage == .sign)

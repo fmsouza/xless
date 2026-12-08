@@ -236,7 +236,7 @@ private func settleError(_ config: ProjectConfig, override: String? = nil, fresh
 }
 
 @Test func settleReportsASCErrorsAsConfigErrors() async {
-    let e = await settleError(datedConfig(), transport: MockTransport([(401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED"}]}"#)]))
+    let e = await settleError(datedConfig(), transport: MockTransport(Array(repeating: (401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED"}]}"#), count: ASCClient.maxAttempts)))
     #expect(e?.stage == .config)
     #expect(e?.cause.contains("HTTP 401") == true)
     #expect(e?.fix.contains("ASC_KEY_ID") == true)
