@@ -195,6 +195,70 @@ import XlessCore
         #expect(given.orphanLog.count == 2)
     }
 
+    /// `xless run --started-by-windows`, which the Windows xless starts in its WSL distribution (#200): it builds, with nothing secret,
+    /// after every fact of the distribution has been checked, and signs nothing while a question is open.
+    @Test func startedByWindowsBuildsOnlyWithNothingSecret() throws {
+        let host = FakeRunHost(isWSL: true, answer: home.answer())
+        #expect(try home.run(["--started-by-windows", home.project, "--to", "finalize", "--build-number", "7"], docker: false, host: host, environment: home.files()) == 0)
+        let words = host.allSteps.map(\.words)
+        try #require(words.count == 1, "\(words)")
+        #expect(words[0] == ["xless", "ship", "--platform", "ios", "--from", "build", "--to", "finalize", "--build-number", "7"])
+        #expect(host.allSteps[0].confined && host.allSteps[0].environment["XLESS_NO_SECRET_STORE"] == "1" && host.allSteps[0].directory == home.project)
+        #expect(secretsIn(host.allSteps[0], try home.files()).isEmpty)
+        #expect(Set(host.allSteps[0].environment.keys) == ["HOME", "PATH", "XLESS_USE_DOCKER", "XLESS_SHARE", "XLESS_SELF", "XLESS_BUILD_NUMBER", "XLESS_NO_SECRET_STORE"])
+        #expect(host.became == nil && host.orphanLog == ["keep after 0", "end after 1"])
+        #expect(host.checked == [["xless", home.store]])
+        #expect(host.lines.contains("==> TestFlight: stopped after finalize (--to), nothing delivered"))
+        // XLESS_NO_SECRET_STORE given to the run is the run's own, never another value
+        let preset = FakeRunHost(isWSL: true, answer: home.answer())
+        #expect(try home.run(["--started-by-windows", home.project, "--to", "finalize"], docker: false, host: preset, environment: ["XLESS_NO_SECRET_STORE": "0"]) == 0)
+        #expect(preset.allSteps.map { $0.environment["XLESS_NO_SECRET_STORE"] } == ["1"])
+        // where it stops before, and where it starts, it says so
+        let earlier = FakeRunHost(isWSL: true, answer: home.answer())
+        #expect(try home.run(["--started-by-windows", home.project, "--from", "prepare", "--to=build"], docker: false, host: earlier) == 0)
+        #expect(earlier.allSteps.map(\.words) == [["xless", "ship", "--platform", "ios", "--from", "prepare", "--to", "build"]])
+        // a build that fails is its code
+        let fails = FakeRunHost(isWSL: true, answer: home.answer { $0.words.contains("ship") ? (12, "") : nil })
+        #expect(try home.run(["--started-by-windows", home.project, "--to", "finalize"], docker: false, host: fails) == 12)
+        #expect(fails.orphanLog.count == 2)
+    }
+
+    @Test func startedByWindowsNeverSignsWhileAQuestionIsOpen() throws {
+        #expect(!WSLDistribution.maySign)
+        for rest in [[], ["--to", "sign"], ["--to=upload"], ["--to", "package"], ["--from", "sign"], ["--from=upload", "--to", "upload"], ["--from", "package", "--to", "package"]] {
+            let host = FakeRunHost(isWSL: true, answer: home.answer())
+            #expect(try home.run(["--started-by-windows", home.project] + rest, docker: false, host: host) == 2, "\(rest)")
+            #expect(host.lines.contains { $0.contains("does not sign yet: drives-over-vsock, crash-dump, tty-with-piped-stdin, runners are not settled") }, "\(rest): \(host.lines)")
+            #expect(host.allSteps.isEmpty && host.checked.isEmpty && host.orphanLog.isEmpty, "\(rest)")
+        }
+    }
+
+    @Test func startedByWindowsRefusesAFailedFactBeforeAnything() throws {
+        let host = FakeRunHost(isWSL: true, answer: home.answer())
+        host.wslBuildProblems = ["interop is on", "/mnt/c is mounted"]
+        #expect(try home.run(["--started-by-windows", home.project, "--to", "finalize"], docker: false, host: host) == 2)
+        let said = host.lines.joined(separator: "\n")
+        #expect(said.contains("nothing is built") && said.contains("\n  - interop is on\n  - /mnt/c is mounted"), "\(said)")
+        #expect(host.allSteps.isEmpty && host.orphanLog.isEmpty)
+    }
+
+    @Test func startedByWindowsIsForWSLNativeProjectsOnly() throws {
+        let cases: [(String, [String], Bool, Bool, [String: String])] = [
+            ("not WSL", [home.project], false, false, [:]),
+            ("--docker", [home.project], true, true, [:]),
+            ("--config", ["--config", home.overlay], true, false, [:]),
+            ("simulator", [home.project, "--destination", "simulator"], true, false, [:]),
+            ("dry run", [home.project, "--dry-run"], true, false, [:]),
+            ("not a project", [home.root], true, false, [:]),
+        ]
+        for (what, arguments, isWSL, docker, environment) in cases {
+            let host = FakeRunHost(isWSL: isWSL, answer: home.answer())
+            #expect(try home.run(["--started-by-windows"] + arguments + ["--to", "finalize"], docker: docker, host: host, environment: environment) == 2, "\(what)")
+            #expect(host.lines.contains { $0.hasPrefix("testflight: ") }, "\(what)")
+            #expect(host.allSteps.isEmpty && host.orphanLog.isEmpty, "\(what)")
+        }
+    }
+
     @Test func inWSLWhatABuildLeavesIsEndedOrNothingIsSigned() throws {
         let host = FakeRunHost(isWSL: true, answer: home.answer())
         host.orphans = ["node", "e\u{1B}[2Jvil"]

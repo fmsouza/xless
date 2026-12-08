@@ -401,6 +401,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: install.sh, testflight.sh and the credential helpers are POSIX sh
         run: shellcheck -s sh scripts/install.sh scripts/testflight.sh scripts/credential-helpers/xless-credential-pass scripts/credential-helpers/xless-credential-secret-tool
+      - name: The WSL probe is POSIX sh (it runs in a distribution of any kind)
+        run: shellcheck -s sh scripts/wsl-probe.sh
       - name: Shipped scripts
         run: |
           shellcheck scripts/docker-images.sh scripts/package-release.sh scripts/stamp-version.sh scripts/third-party-licenses.sh scripts/fit-toolchain.sh scripts/pack-swift-build.sh scripts/pack-check.sh scripts/ci-swift.sh scripts/ci-session.sh scripts/check-package.sh scripts/check-macos-binary.sh scripts/check-link-map.sh

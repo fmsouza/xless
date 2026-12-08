@@ -91,6 +91,7 @@ Measurements and decisions behind the code, in [research/](research/):
 - [ibtool's invocation](research/ib-invocation.md) and [the NIB encoding](research/nib-encoding.md)
 - [The React Native iOS contract](research/react-native-ios-contract.md) and [the Tauri iOS contract](research/tauri-ios-contract.md)
 - [What M7 has not verified against a real Apple account](research/m7-live-checklist.md), and where #105 checks it
+- [Builds that the Windows xless starts in WSL 2](research/wsl-builds.md): what is settled, what is not, and the probes (#200, planned)
 
 ### Acceptance records
 

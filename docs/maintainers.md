@@ -51,6 +51,12 @@ build there, so most of the package is left out.
 - What asks Windows for something is C, in `Sources/CXlessWindows`, for Windows 10 1809 and later. Requests go through WinHTTP, not URLSession:
   its uploads stall once they exceed about 64 KB there (swift-corelibs-foundation #5532).
 - Nothing starts a program there: `scripts/windows-package.py` refuses an `xless.exe` that imports what could.
+- **Builds started by Windows in WSL 2** (#200, planned): `scripts/wsl-probe.ps1` settles what
+  [research/wsl-builds.md](research/wsl-builds.md) asks before they may sign. It is for a maintainer, on a Windows desktop with WSL 2, in
+  PowerShell 7: it imports a distribution of its own from an image and a SHA-256 that you give (the repository pins none), runs
+  `scripts/wsl-probe.sh` in it, and unregisters it again. `.github/workflows/wsl-probe.yml` runs its `-Runner` part on `windows-2022` and
+  `windows-2025` when the probe changes, or by hand: informational, not a required check, and not looked at by the nightly (which looks at
+  `pr.yml`).
 - `Tests/windows/*.ps1` are the tests that need a machine to throw away: they set who writes crash dumps, trust an authority, install xless and
   make a secret store, all for the user who runs them. Only CI runs them.
 - `no-dump.test.ps1` has a control for each kind of crash (fault, Swift's trap, abort): the same crash without a secret must leave a dump

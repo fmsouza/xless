@@ -187,7 +187,8 @@ On Windows xless has its account commands, natively: `auth`, `team`, `secrets`, 
 `profiles`, `app-groups`, `icloud-containers`, `keys`, `apps`, `store`, `builds`, `users`, `testflight`, `release`, `iap`,
 `subscriptions`, `sandbox-testers`, `reviews`, `reports`, `webhooks`, `provision` and `api` ([apple-account.md](apple-account.md)).
 **Builds do not run there:** install xless inside [WSL2](https://learn.microsoft.com/windows/wsl/install) (`wsl --install`), with the
-line for Linux, and build in it, or build on a Mac or Linux. The commands that build say so.
+line for Linux, and build in it, or build on a Mac or Linux. The commands that build say so. Builds started from Windows through WSL2
+are planned ([#200](https://github.com/fmsouza/xless/issues/200)).
 
 ```powershell
 irm https://github.com/fmsouza/xless/releases/latest/download/install.ps1 | iex

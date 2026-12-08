@@ -136,6 +136,11 @@ size_t xless_final_path(const wchar_t *path, wchar_t *out, size_t length);
 /// %LOCALAPPDATA% as Windows has it for the user, whatever the variable says, into `out`: its length, or 0.
 size_t xless_local_app_data(wchar_t *out, size_t length);
 
+/// Windows' System32 (GetSystemDirectoryW) and Windows' own directory (GetSystemWindowsDirectoryW), as the system has them whatever
+/// `SystemRoot` says, into `out`: their length, or 0.
+size_t xless_system_directory(wchar_t *out, size_t length);
+size_t xless_windows_directory(wchar_t *out, size_t length);
+
 /// Windows' own words for an error code, without a line break, into `out`: their length, or 0.
 size_t xless_error_text(unsigned long code, wchar_t *out, size_t length);
 

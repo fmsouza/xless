@@ -42,6 +42,8 @@ public struct RunRequest: Sendable, Equatable {
     public var simulator = false
     public var dryRun = false
     public var allowDisk = false
+    /// `--started-by-windows`: the Windows xless started this run in its own WSL distribution (#200). Not in `usage`: it is not for people.
+    public var startedByWindows = false
     /// `xless ship`'s arguments, without the `--` that may introduce them.
     public var rest: [String] = []
 
@@ -50,7 +52,8 @@ public struct RunRequest: Sendable, Equatable {
 
     public static func parse(_ arguments: [String]) throws -> RunRequest {
         guard !arguments.isEmpty else { throw RunStop.usage(usage) }
-        var platform = "ios", destination = "device", dryRun = false, allowDisk = false
+        var platform = "ios", destination = "device", dryRun = false, allowDisk = false, startedByWindows = false
+        let end = arguments.firstIndex(of: "--") ?? arguments.endIndex
         var words: [String] = []
         var i = arguments.startIndex
         /// The value of the option at `i`: after its `=`, else the next argument.
@@ -66,6 +69,7 @@ public struct RunRequest: Sendable, Equatable {
             else if isOption("--destination") { destination = try value("--destination", "device or simulator") }
             else if arguments[i] == "--dry-run" { dryRun = true }
             else if arguments[i] == "--allow-disk-secrets" { allowDisk = true }
+            else if arguments[i] == "--started-by-windows", i < end { startedByWindows = true }
             else { words.append(arguments[i]) }
             i += 1
         }
@@ -90,6 +94,7 @@ public struct RunRequest: Sendable, Equatable {
         request.simulator = destination == "simulator"
         request.dryRun = dryRun
         request.allowDisk = allowDisk
+        request.startedByWindows = startedByWindows
         request.rest = words
         return request
     }

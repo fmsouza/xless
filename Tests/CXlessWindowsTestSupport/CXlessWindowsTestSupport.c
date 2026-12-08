@@ -13,6 +13,7 @@
 #include <accctrl.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <shellapi.h>
 #include <stdlib.h>
 #include <string.h>
 #include <winioctl.h>
@@ -124,6 +125,21 @@ void xless_test_crash(const char *how) {
     if (strcmp(how, "abort") == 0) abort();
     volatile int *nothing = NULL;
     *nothing = 1;
+}
+
+size_t xless_test_split_command_line(const wchar_t *line, wchar_t *out, size_t length) {
+    int count = 0;
+    wchar_t **words = CommandLineToArgvW(line, &count);
+    if (!words) return 0;
+    size_t used = 0;
+    for (int i = 0; i < count; i++) {
+        size_t size = wcslen(words[i]) + 1;
+        if (used + size > length) { LocalFree(words); return 0; }
+        memcpy(out + used, words[i], size * sizeof *out);
+        used += size;
+    }
+    LocalFree(words);
+    return (size_t)count;
 }
 
 #endif

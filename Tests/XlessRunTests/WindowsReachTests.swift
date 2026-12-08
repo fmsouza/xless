@@ -9,7 +9,8 @@ import Musl
 import Glibc
 #endif
 
-private func makeSocket(_ path: String) -> Bool {
+/// A Unix socket at `path` (WSLBuildCheckTests too).
+func makeSocket(_ path: String) -> Bool {
     #if canImport(Glibc)
     let s = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
     #else

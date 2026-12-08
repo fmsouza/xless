@@ -589,4 +589,16 @@ size_t xless_local_app_data(wchar_t *out, size_t length) {
     return got;
 }
 
+size_t xless_system_directory(wchar_t *out, size_t length) {
+    UINT room = length > MAXDWORD ? MAXDWORD : (UINT)length;
+    UINT got = GetSystemDirectoryW(out, room);
+    return got > 0 && got < room ? got : 0;
+}
+
+size_t xless_windows_directory(wchar_t *out, size_t length) {
+    UINT room = length > MAXDWORD ? MAXDWORD : (UINT)length;
+    UINT got = GetSystemWindowsDirectoryW(out, room);
+    return got > 0 && got < room ? got : 0;
+}
+
 #endif

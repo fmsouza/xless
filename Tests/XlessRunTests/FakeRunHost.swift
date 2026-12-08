@@ -70,6 +70,14 @@ final class FakeRunHost: RunHost, @unchecked Sendable {
     }
     private(set) var orphanLog: [String] = []
 
+    /// What the check of xless's WSL distribution finds (`WSLBuildCheck`), and what it was asked of: the xless and the places of secrets.
+    var wslBuildProblems: [String] = []
+    private(set) var checked: [[String]] = []
+    func wslBuildProblems(executable: String, secretPlaces: [String]) -> [String] {
+        lock.withLock { checked.append([executable] + secretPlaces) }
+        return wslBuildProblems
+    }
+
     var processID: Int32 { 4242 }
     var hostName: String { "here" }
     var machine = "this one", boot = "boot", namespace = "pid:[1]"
@@ -183,6 +191,8 @@ final class RunHome: Sendable {
     let packs: FakePacks
     /// Where a run finds the SDK exports (`SetupPlan.cacheRoot`).
     var exports: String { "\(home)/.cache/xless/sdk" }
+    /// This user's secret store, the place of secrets `RunContext.secretPlaces` gives.
+    var store: String { "\(home)/.local/share/xless/vault" }
 
     /// The two Xcodes of the share's table, as versions.env names them: their pack names, and their export directories.
     static let xcodes = [(xcode: "26.2", build: "17C52", swift: "6.2.3"), (xcode: "27.0", build: "27A266a", swift: "6.4.0")]
@@ -246,8 +256,9 @@ final class RunHome: Sendable {
         Thread.current.threadDictionary["run"] = true
         let environment = ["HOME": home, "PATH": "/bin", "XDG_RUNTIME_DIR": "\(root)/run"].merging(environment) { $1 }
             .merging(session.map { ["XLESS_SESSION": $0] } ?? [:]) { $1 } // as before `XlessSession` took it
+        let store = store
         let context = RunContext(environment: environment, xless: "xless", again: ["/x/xless", "run"] + arguments, share: "\(root)/share",
-                                 useDocker: docker ? "1" : "0", session: session, unlocked: unlocked, prepareMac: prepareMac,
+                                 useDocker: docker ? "1" : "0", session: session, unlocked: unlocked, secretPlaces: { [store] }, prepareMac: prepareMac,
                                  overlayLacks: overlayLacks, storeDistinguishesCase: storeDistinguishesCase)
         return try ProjectRun(arguments, context: context, host: host).run()
     }

@@ -48,3 +48,14 @@ private func stop(_ body: () throws -> Void) -> RunStop? {
     #expect(s.to == .upload && s.buildNumberGiven && s.extra == ["--from", "upload", "--build-number", "3"])
     #expect(stop { _ = try RunSpan.project(RunRequest.parse(["p", "--to", "nowhere"])) }?.message?.contains("unknown stage") == true)
 }
+
+/// For the Windows xless, not for people: taken wherever it is, and not in the usage.
+@Test func startedByWindowsIsParsedAndHidden() throws {
+    let request = try RunRequest.parse(["--started-by-windows", "/p", "--to", "finalize"])
+    #expect(request.startedByWindows && request.target == .project("/p") && request.rest == ["--to", "finalize"])
+    #expect(try RunRequest.parse(["/p", "--started-by-windows"]).startedByWindows)
+    #expect(try !RunRequest.parse(["/p"]).startedByWindows)
+    // after `--` it is ship's
+    #expect(try !RunRequest.parse(["/p", "--", "--started-by-windows"]).startedByWindows)
+    #expect(!RunRequest.usage.contains("started-by-windows"))
+}
