@@ -139,6 +139,28 @@ final class SecurityKeysTests: XCTestCase {
         XCTAssertEqual(assertion.credentialID, registered.id)
     }
 
+    /// The key says nothing before xless's own deadline: xless stops it (CTAPHID_CANCEL, so it no longer blinks) and says so.
+    func testXlessGivesUpOnAnUntouchedKeyAndStopsIt() async {
+        let key = SimulatedKey(credentials: [registered])
+        key.touch = .silent
+        await assertFails(keys([device(key)]), request([registered.id]), cause: "not touched in time")
+        XCTAssertEqual(key.log.filter { $0 == "cancel" }.count, 1, "\(key.log)")
+        XCTAssertEqual(key.log.last, "cancel")
+    }
+
+    /// The key pulled out while it waits for a touch: said plainly, and the fix is not to unplug it.
+    func testAKeyPulledOutWhileItWaitsIsSaidPlainly() async {
+        let key = SimulatedKey(credentials: [registered])
+        key.touch = .unplugged
+        do {
+            _ = try await keys([device(key)]).assertion(for: request([registered.id]), ui: ScriptedUI())
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(error as? SecurityKeyError, .unplugged)
+            XCTAssertEqual("\(error)", "the security key was unplugged — plug it in again, then re-run")
+        }
+    }
+
     func testThePINIsAskedOnlyWhenTheKeyWantsIt() async throws {
         let relaxed = SimulatedKey(credentials: [registered])
         relaxed.pin = "1234"

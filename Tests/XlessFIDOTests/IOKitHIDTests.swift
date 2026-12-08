@@ -13,6 +13,9 @@ private final class FakePort: HIDPort, @unchecked Sendable {
     var sendResult = kIOReturnSuccess
     private(set) var opened = 0, closed = 0, sends = 0
     var beforeSend: (() -> Void)?
+    /// Pulled out once the key is asked for a touch: its keepalives still come, then IOKit says it was removed.
+    var unplugAtTouch = false
+    private var unplugged = false
     private var input: (@Sendable ([UInt8]) -> Void)?
     private(set) var remove: (@Sendable () -> Void)?
 
@@ -29,9 +32,14 @@ private final class FakePort: HIDPort, @unchecked Sendable {
         sends += 1
         beforeSend?()
         guard sendResult == kIOReturnSuccess else { return sendResult }
+        guard !unplugged else { return kIOReturnNoDevice }
         do {
             try key.write(report)
-            while let answer = try key.read(timeout: 0) { input?(answer) }
+            let touching = unplugAtTouch && key.log.last == "getAssertion up"
+            while let answer = try key.read(timeout: 0) {
+                if !touching || answer[4] == CTAPHIDChannel.Command.keepalive { input?(answer) }
+            }
+            if touching { unplugged = true; remove?() }
         } catch { return kIOReturnIOError }
         return kIOReturnSuccess
     }
@@ -144,6 +152,17 @@ final class IOKitHIDTests: XCTestCase {
         XCTAssertEqual(assertion?.credentialID, credential.id)
     }
 
+    func testAKeyPulledOutWhileItWaitsForATouch() async throws {
+        let p = port()
+        p.unplugAtTouch = true
+        do { _ = try await sign([p]); XCTFail("expected an error") } catch {
+            XCTAssertEqual(error as? SecurityKeyError, .unplugged) // not "not touched in time": no wait for the deadline
+        }
+        XCTAssertEqual(p.closed, 1)
+        let again = try await sign([port()]) // plugged in again: a new try works
+        XCTAssertEqual(again.credentialID, credential.id)
+    }
+
     func testOtherFailuresToOpenAndToSend() async {
         let p = port()
         p.openResult = kIOReturnNoDevice
@@ -168,7 +187,7 @@ final class IOKitHIDTests: XCTestCase {
         XCTAssertEqual(try queue.next(timeout: 10_000), [9, 9, 9, 9])
         queue.push([1, 1, 1, 1]); queue.end()
         XCTAssertEqual(try queue.next(timeout: 0), [1, 1, 1, 1])
-        XCTAssertThrowsError(try queue.next(timeout: 10_000)) { XCTAssertEqual($0 as? FIDOError, .io("the security key was unplugged")) }
+        XCTAssertThrowsError(try queue.next(timeout: 10_000)) { XCTAssertEqual($0 as? FIDOError, .unplugged) }
     }
 
     /// A key that floods it while nobody reads takes a bounded amount of memory.

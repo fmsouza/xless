@@ -287,6 +287,7 @@ public struct USBSecurityKeys: SecurityKeySource {
             }
         case FIDOError.hid(0x06): return busy
         case FIDOError.u2f(Authenticator.U2FStatus.wrongData): return .notRegistered
+        case FIDOError.unplugged: return .unplugged
         case FIDOError.io(let why): return SecurityKeyError("lost the security key (\(why))", fix: SecurityKeyError.replug)
         case HIDOpenError.busy: return busy
         case HIDOpenError.permissionDenied(let path): return .permission([path])

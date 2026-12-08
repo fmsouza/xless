@@ -13,7 +13,9 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
         let key = P256.Signing.PrivateKey()
         var userID: [UInt8]? = nil
     }
-    enum Touch { case yes, never, deny }
+    /// `silent`: a touch is asked (keepalives) and nothing more is said, as if no touch came before the caller gives up.
+    /// `unplugged`: the same, then the key is pulled out: reads end, and writes fail.
+    enum Touch { case yes, never, deny, silent, unplugged }
     /// Another program is using the key (a browser waiting for a touch): it answers on its channel with
     /// ERR_CHANNEL_BUSY. `afterInit` still gives a channel; `always` refuses that too.
     enum Busy { case no, afterInit, always }
@@ -49,6 +51,9 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
     var signRPOverride: String?
 
     private(set) var log: [String] = []
+    /// The last request gets no answer (`Touch.silent`, `Touch.unplugged`).
+    private var unanswered = false
+    private var gone = false
     private var outbox: [[UInt8]] = []
     private var inbound: (cid: UInt32, cmd: UInt8, length: Int, data: [UInt8], seq: UInt8)?
     private let agreementKey = P256.KeyAgreement.PrivateKey()
@@ -62,6 +67,7 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
 
     func write(_ report: [UInt8]) throws {
         precondition(report.count == reportSize)
+        if gone { throw FIDOError.io("writing to the security key failed: No such device") }
         let cid = UInt32(report[0]) << 24 | UInt32(report[1]) << 16 | UInt32(report[2]) << 8 | UInt32(report[3])
         if report[4] & 0x80 != 0 {
             let length = Int(report[5]) << 8 | Int(report[6])
@@ -77,7 +83,10 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
         handle(cid: message.cid, cmd: message.cmd, data: message.data)
     }
 
-    func read(timeout milliseconds: Int) throws -> [UInt8]? { outbox.isEmpty ? nil : outbox.removeFirst() }
+    func read(timeout milliseconds: Int) throws -> [UInt8]? {
+        if outbox.isEmpty, gone { throw FIDOError.unplugged }
+        return outbox.isEmpty ? nil : outbox.removeFirst()
+    }
 
     // MARK: Framing
 
@@ -118,6 +127,7 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
         case 0x90 where ctap2:
             let status: UInt8, body: CBOR?
             (status, body) = ctap(data)
+            if unanswered { unanswered = false; return }
             reply(cid, 0x90, [status] + (body?.encoded() ?? []))
         case 0x83 where u2f:
             reply(cid, 0x83, u2fMessage(data))
@@ -183,6 +193,8 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
             switch touch {
             case .never: return (0x2F, nil)
             case .deny: return (0x27, nil)
+            case .silent: unanswered = true; return (0, nil)
+            case .unplugged: unanswered = true; gone = true; return (0, nil)
             case .yes: break
             }
         }
