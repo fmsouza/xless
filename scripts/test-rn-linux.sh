@@ -39,8 +39,8 @@
 #   DOCKER_CONTEXT (default colima-xless if it exists),
 #   XLESS_RN_TEST_VOLUME (default xless-rn-test-work): the docker volume holding the work copy and the pnpm store.
 #   XLESS_RN_OVERLAY (default samples/HelloRN/xless.overlay.yml): the overlay, relative to the repository; its work copy is
-#     named after the file. XLESS_RN_REFERENCE (default samples/HelloRN/reference): the Mac reference directory (an absolute
-#     host path; mounted read-only). With the Xcode 26.2 pin: XLESS_XCODE_PIN=26.2
+#     named after the file. XLESS_RN_REFERENCE (default samples/HelloRN/reference): the Mac reference directory (absolute, or
+#     relative to the repository; mounted read-only). With the Xcode 26.2 pin: XLESS_XCODE_PIN=26.2
 #     XLESS_RN_OVERLAY=samples/HelloRN/xless.overlay-26.2.yml XLESS_RN_REFERENCE=<`DEVELOPER_DIR=<26.2> make rn-reference`'s OUT>
 #     XLESS_RN_TEST_VOLUME=xless-rn-test-work-26.2 (the reference's directory also needs the allowed-gaps.txt of the default one).
 # The repository is mounted read-only. Caches are the docker volumes xless run uses: xless-corepack,
@@ -63,7 +63,8 @@ xcode="${XLESS_XCODE_PIN:-$(sed -n 's/^XCODE_VERSION=//p' "$root/versions.env")}
 image="${XLESS_IMAGE:-xless:$("$root/scripts/docker-images.sh" tag --arch "$arch")-$arch-react-native}"   # xless setup --docker --with react-native builds it
 volume="${XLESS_RN_TEST_VOLUME:-xless-rn-test-work$vsuf}"
 overlay="${XLESS_RN_OVERLAY:-samples/HelloRN/xless.overlay.yml}"
-refdir="${XLESS_RN_REFERENCE:-$root/samples/HelloRN/reference}"
+refdir="${XLESS_RN_REFERENCE:-samples/HelloRN/reference}"
+[[ "$refdir" == /* ]] || refdir="$root/$refdir"   # the repository's, from any directory (docker -v would take a relative path as a volume name)
 [[ -f "$root/$overlay" ]] || { echo "test-rn-linux: no overlay $root/$overlay" >&2; exit 2; }
 [[ -f "$refdir/reference.json" ]] || { echo "test-rn-linux: no reference.json in $refdir" >&2; exit 2; }
 workname="$(basename "$overlay" .yml)"   # the work copy is named after the overlay file
