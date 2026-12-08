@@ -89,7 +89,7 @@ private func uploader(_ t: MockTransport, timeout: Duration = .seconds(3600), sl
 }
 
 @Test func appLookupFailureIsUploadStageError() async throws {
-    let t = MockTransport([(401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED","detail":"bad token"}]}"#)])
+    let t = MockTransport(Array(repeating: (401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED","detail":"bad token"}]}"#), count: ASCClient.maxAttempts))
     do { _ = try await uploader(t).upload(ipa: tempIPA(1), bundleID: "a.b", version: "1", build: "1", platform: .ios); Issue.record("expected throw") }
     catch let e as XlessError { #expect(e.stage == .upload) }
 }

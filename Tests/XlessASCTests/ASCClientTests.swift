@@ -51,12 +51,44 @@ struct Named: Codable, Sendable { var name: String }
     #expect(t.requests.count == 3)
 }
 
-@Test(arguments: [400, 401])
+@Test(arguments: [400, 403, 404])
 func clientErrorsAreNotRetried(status: Int) async throws {
     let t = MockTransport([(status, "{}")])
     let c = ASCClient(credentials: testCreds, transport: t, sleep: { _ in })
     do { let _: ASCDocument<ASCResource<Named>> = try await c.get("/v1/x"); Issue.record("expected throw") }
     catch let e as ASCError { #expect(e.status == status) }
+    #expect(t.requests.count == 1)
+}
+
+/// App Store Connect sometimes refuses a valid key for a moment (a key that notarized minutes earlier, a clock that is
+/// right): a 401 is tried again, each time with a new token.
+@Test func aPassing401IsRetriedWithANewToken() async throws {
+    let t = MockTransport([(401, #"{"errors":[{"status":"401","code":"NOT_AUTHORIZED"}]}"#),
+                           (200, #"{"data":{"type":"x","id":"1","attributes":{"name":"ok"}}}"#)])
+    let rec = SleepRecorder()
+    let c = ASCClient(credentials: testCreds, transport: t, sleep: rec.fn)
+    let doc: ASCDocument<ASCResource<Named>> = try await c.get("/v1/x")
+    #expect(doc.data.id == "1")
+    #expect(t.requests.count == 2)
+    #expect(t.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true })
+    #expect(!rec.durations.isEmpty, "the retry waits first")
+}
+
+/// A key that is really wrong (revoked, the wrong issuer) still fails, after fewer tries than a server error gets.
+@Test func aLasting401GivesUpSoonerThanAServerError() async throws {
+    let t = MockTransport(Array(repeating: (401, "{}"), count: ASCClient.maxAttempts))
+    let c = ASCClient(credentials: testCreds, transport: t, sleep: { _ in })
+    do { let _: ASCDocument<ASCResource<Named>> = try await c.get("/v1/x"); Issue.record("expected throw") }
+    catch let e as ASCError { #expect(e.status == 401) }
+    #expect(t.requests.count > 1)
+    #expect(t.requests.count < ASCClient.maxAttempts)
+}
+
+/// A pre-built request carries no token of ours, so a new one cannot help: its 401 is final.
+@Test func a401OnARawRequestIsNotRetried() async throws {
+    let t = MockTransport([(401, "{}"), (200, "")])
+    let c = ASCClient(credentials: testCreds, transport: t, sleep: { _ in })
+    await #expect(throws: ASCError.self) { _ = try await c.raw(URLRequest(url: URL(string: "https://example.invalid/u")!)) }
     #expect(t.requests.count == 1)
 }
 
