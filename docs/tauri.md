@@ -177,6 +177,15 @@ From a source checkout, `make test-tauri-linux` builds `samples/HelloTauri` thro
 
 `make test-tauri-linux` runs the iOS test; `scripts/test-tauri-linux.sh --platform macos` builds the universal app through `finalize` and compares it with `samples/HelloTauri/reference/macos/reference.json` (gaps in `reference/macos/allowed-gaps.txt`), then builds an unsigned DMG of it (no signing, no notarization, no secrets) and checks its file name and root listing against `reference/macos/dmg.json`.
 
+Other architectures, Xcodes and references: `ARCH=amd64` runs the amd64 image (under emulation on an arm64 host); its work and Rust volumes get the suffix `-amd64` when that is not the host's architecture. `XLESS_XCODE_PIN` picks the Xcode whose pack builds. `XLESS_TAURI_OVERLAY` (default `samples/HelloTauri/xless.overlay.example.yml`, relative to the repository) picks the overlay; the work copy is named after the file, so another overlay's sits next to the example's. `XLESS_TAURI_REFERENCE` (default `samples/HelloTauri/reference`, absolute or relative to the repository) picks the Mac reference. It is laid out like the default one (iOS at its top, macOS in `macos/` with `dmg.json`), and each half needs its own reviewed `allowed-gaps.txt`: `make tauri-reference` writes none, so copy the 27.0 one and review it against the new reference. The script checks these files before it starts docker. For Xcode 26.2:
+
+```sh
+XLESS_XCODE_PIN=26.2 XLESS_TAURI_OVERLAY=samples/HelloTauri/xless.overlay-26.2.yml \
+  XLESS_TAURI_REFERENCE=samples/HelloTauri/reference-26.2 scripts/test-tauri-linux.sh [--platform macos]
+```
+
+No 26.2 reference is committed yet: recording it, and the amd64 and 26.2 runs, are the steps of [acceptance-tauri-amd64-26.2.md](acceptance-tauri-amd64-26.2.md).
+
 ## Troubleshooting
 
 Errors read `[stage] cause — fix`. Exit codes: config 10, prepare 19, build 12, assets 13, finalize 14, sign 15 (24 with provisioning updates off), package 16, upload 17.

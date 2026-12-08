@@ -161,6 +161,7 @@ They compare what xless builds with what Xcode builds from the same sources.
 | `make test-rn-linux` | Docker | `samples/HelloRN` through `finalize` in the React Native kit, against the Mac reference in `samples/HelloRN/reference/` ([react-native.md](react-native.md#linux-parity-test)) |
 | `make test-tauri-linux` | Docker | `samples/HelloTauri`, iOS (and `--platform macos`), against `samples/HelloTauri/reference/` ([tauri.md](tauri.md#linux-parity-test)) |
 | `ARCH=amd64 make test-rn-linux` (`test-tauri-linux`) | Docker | The same in the amd64 images |
+| `XLESS_XCODE_PIN=26.2 XLESS_TAURI_OVERLAY=… XLESS_TAURI_REFERENCE=… make test-tauri-linux` | Docker | HelloTauri with another Xcode's pack, against that Xcode's reference ([tauri.md](tauri.md#linux-parity-test)) |
 | `scripts/arch-compare.sh <app-a> <app-b>` | anywhere | An app built in the arm64 image against one built in the amd64 image: byte for byte outside the code signature |
 | `scripts/pack-parity.sh <baseline dir> <candidate dir>` | anywhere | Products built with an Xcode baked into the image against the same built with the Xcode's pack: byte for byte outside the code signature, but for the paths the pack moved, each listed ([acceptance-xcode-packs.md](acceptance-xcode-packs.md)) |
 | `make parity` | Mac | HelloShip built by Xcode against the xless build: Info.plist keys, `LC_BUILD_VERSION`, files, `Assets.car` ([research/parity-known-gaps.md](research/parity-known-gaps.md)) |
@@ -190,7 +191,9 @@ xless accepts only the Xcode releases it has measured. Adding one takes, on a Ma
 5. **The references and the tests:** the pack of that Xcode (`XLESS_SHARE="$PWD" swift run xless setup --docker --xcode
    <the .xip>`; no image is built for an Xcode), then `make rn-reference` and `make tauri-reference` with that Xcode,
    `make kits` when the kits are not there, `XLESS_XCODE_PIN=<version> make test-rn-linux` and `make test-tauri-linux`
-   with its pack, and `xless setup --xcode <the .xip>` on Linux.
+   with its pack, and `xless setup --xcode <the .xip>` on Linux. `make test-tauri-linux` with a new pin also needs
+   `XLESS_TAURI_OVERLAY` (a copy of the example overlay with `xcode:`) and `XLESS_TAURI_REFERENCE` (that Xcode's
+   `make tauri-reference` output, laid out with `macos/`; [tauri.md](tauri.md#linux-parity-test)).
 
 ## Images on other machines
 
