@@ -60,6 +60,8 @@
 + Sources/XlessCore/UserPaths.swift
 + Sources/XlessCore/Version.swift
 + Sources/XlessCore/WSLConf.swift
++ Sources/XlessCore/WSLDistribution.swift
++ Sources/XlessCore/WSLProjectPath.swift
 + Sources/XlessCore/WinHTTPSession.swift
 + Sources/XlessCore/WinHTTPValues.swift
 + Sources/XlessCore/WindowsConsole.swift
@@ -382,6 +384,8 @@
 + Tests/XlessCoreTests/UserConfigTests.swift
 + Tests/XlessCoreTests/VersionTests.swift
 + Tests/XlessCoreTests/WSLConfTests.swift
++ Tests/XlessCoreTests/WSLDistributionTests.swift
++ Tests/XlessCoreTests/WSLProjectPathTests.swift
 + Tests/XlessCoreTests/WinHTTPSessionTests.swift
 + Tests/XlessCoreTests/WinHTTPValuesTests.swift
 + Tests/XlessCoreTests/WindowsConsoleTests.swift
