@@ -117,8 +117,8 @@ function Invoke-RunnerProbe() {
     $system = Get-CimInstance Win32_ComputerSystem
     Write-Info "VirtualizationFirmwareEnabled=$($processor.VirtualizationFirmwareEnabled) HypervisorPresent=$($system.HypervisorPresent)"
     $name = 'xless-probe-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
-    $dir = Join-Path $env:RUNNER_TEMP $name
-    if (-not $env:RUNNER_TEMP) { $dir = Join-Path ([IO.Path]::GetTempPath()) $name }
+    $temporary = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+    $dir = Join-Path $temporary $name
     New-Item -ItemType Directory -Path (Join-Path $dir 'empty') -Force | Out-Null
     $tar = Join-Path $dir 'empty.tar'
     try {
