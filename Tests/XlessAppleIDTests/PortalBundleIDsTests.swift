@@ -478,6 +478,14 @@ final class PortalBundleIDsTests: XCTestCase {
         let fromMalformed = try await PortalBundleIDs(portal: malformed).enable(memory, on: bundle)
         XCTAssertFalse(fromMalformed.catalogued)
 
+        // An empty list, or one whose entries xless cannot read: unreadable too, not "the portal does not offer it".
+        for unusable: [String: Any] in [["data": []], ["data": [["type": "somethingElse", "id": "INCREASED_MEMORY_LIMIT"]]]] {
+            let (empty, emptyMock) = portalEnabling(bundleDocument(), catalog: (200, unusable))
+            let fromEmpty = try await PortalBundleIDs(portal: empty).enable(memory, on: bundle)
+            XCTAssertEqual(fromEmpty, PortalCapabilityChange(id: "INCREASED_MEMORY_LIMIT", changed: true, catalogued: false))
+            XCTAssertEqual(try sentCapabilityIDs(XCTUnwrap(patches(emptyMock).first)).last, "INCREASED_MEMORY_LIMIT")
+        }
+
         let weather = PortalCapabilityName(id: "WEATHERKIT", name: "WeatherKit", entitlement: "com.apple.developer.weatherkit", idRecorded: false)
         let (guessed, guessedMock) = portalEnabling(bundleDocument(), catalog: (404, [:]))
         do { _ = try await PortalBundleIDs(portal: guessed).enable(weather, on: bundle); XCTFail("expected an error") }

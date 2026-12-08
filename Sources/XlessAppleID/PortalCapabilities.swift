@@ -67,8 +67,9 @@ public struct PortalCapabilities: Sendable {
         return parsed
     }
 
-    /// The catalog in an answer; nil when it has no `data` array. Entries of another type, or with an ID that is not
-    /// letters, digits and `_`, are dropped; IDs are upper-cased.
+    /// The catalog in an answer; nil when it has no `data` array or none of its entries can be read (an empty list
+    /// too: the portal offers every bundle ID some capability, so that is a shape xless does not know). Entries of another
+    /// type, or with an ID that is not letters, digits and `_`, are dropped; IDs are upper-cased.
     static func parse(_ data: Data) -> (entries: [PortalCatalogEntry], complete: Bool)? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = object["data"] as? [[String: Any]] else { return nil }
         let entries = list.compactMap { resource -> PortalCatalogEntry? in
@@ -77,6 +78,7 @@ public struct PortalCapabilities: Sendable {
             let attributes = resource["attributes"] as? [String: Any] ?? [:]
             return PortalCatalogEntry(id: id.uppercased(), name: attributes["name"] as? String, texts: strings(attributes))
         }
+        guard !entries.isEmpty else { return nil }
         let next = (object["links"] as? [String: Any])?["next"] as? String
         return (entries, next?.isEmpty ?? true)
     }
@@ -130,39 +132,5 @@ public struct PortalCapabilities: Sendable {
                              fix: "enable it at \(PortalBundleIDs.page) (\(bundle.identifier) → \(c.name)); re-run with --verbose to see the exchange")
         }
         return (c.id.uppercased(), false)
-    }
-}
-
-extension PortalBundleIDs {
-    /// Enables portal-only capability `c` on `bundle`: nothing is sent when it is enabled already; otherwise its ID is
-    /// resolved from the portal's catalog and one PATCH sends the bundle ID's whole capability graph with it enabled.
-    /// Checked by reading the bundle ID again. No legacy fallback: no recorded `.action` post enables these.
-    public func enable(_ c: PortalCapabilityName, on bundle: PortalBundleID) async throws -> PortalCapabilityChange {
-        let before = try await document(bundle)
-        if try Self.capabilityEnabled(document: before, id: c.id, bundle: bundle.identifier) == true {
-            return PortalCapabilityChange(id: c.id.uppercased(), changed: false, catalogued: false)
-        }
-        let (id, catalogued) = try await PortalCapabilities(portal: portal).resolve(c, for: bundle)
-        if id != c.id.uppercased(), try Self.capabilityEnabled(document: before, id: id, bundle: bundle.identifier) == true {
-            return PortalCapabilityChange(id: id, changed: false, catalogued: catalogued)
-        }
-        guard let team = await portal.teamID else {
-            throw XlessError(.account, "no team is selected for the developer portal", fix: "pass --team <TEAM_ID>")
-        }
-        let body = try Self.enableBody(document: before, capabilityID: id, teamID: team, bundle: bundle.identifier)
-        let path = "v1/bundleIds/\(bundle.id)"
-        let response = try await portal.jsonAPIResponse("PATCH", path, body: body)
-        if !response.isSuccess {
-            let refusal = AppleWebFailure.refused(.developerPortal, method: "PATCH", path: "/services-account/\(path)", response: response, page: Self.page)
-            // 5xx or a timeout: the change may have been made; the bundle ID says.
-            guard response.status >= 500 || response.status == 408,
-                  (try? Self.capabilityEnabled(document: try await document(bundle), id: id, bundle: bundle.identifier)) == true else { throw refusal }
-            return PortalCapabilityChange(id: id, changed: true, catalogued: catalogued)
-        }
-        guard try Self.capabilityEnabled(document: try await document(bundle), id: id, bundle: bundle.identifier) == true else {
-            throw XlessError(.account, "the developer portal accepted the change to \(bundle.identifier), but \(c.name) is not enabled on it",
-                             fix: "check it at \(Self.page) (\(AppleWebFailure.undocumented))")
-        }
-        return PortalCapabilityChange(id: id, changed: true, catalogued: catalogued)
     }
 }

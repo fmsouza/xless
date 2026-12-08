@@ -386,8 +386,9 @@ capability enabled already is left as it is. On macOS, the profile's push enviro
 `IN_APP_PURCHASE` has no entitlement: enable it with `capabilities … enable`. A gated key with no API type (App Attest,
 Declared Age Range, the increased memory limit, …: the [portal-only capabilities](#xless-bundle-ids)) is enabled
 through the Apple ID web session when `xless auth login --keep` kept one: `sign` enables it, then regenerates the profile
-once. Without a kept session (or with `--no-provisioning-updates`) it regenerates the profile once in case it was
-enabled by hand, then stops with the `xless bundle-ids capabilities <bundle-id> enable <ID>` command that does it. When a key whose capability xless enabled is
+once. Without a kept session it regenerates the profile once in case it was enabled by hand, then stops with the
+`xless bundle-ids capabilities <bundle-id> enable <ID>` command that does it. With `--no-provisioning-updates` it opens
+no session and changes nothing: a profile that lacks the key stops it, as any change it would need does. When a key whose capability xless enabled is
 still missing from the profile, `sign` stops with the `xless bundle-ids capabilities` command that shows it. iCloud
 containers (`…icloud-container-identifiers`, `…ubiquity-container-identifiers`), app groups
 (`com.apple.security.application-groups`) and merchant IDs (`com.apple.developer.in-app-payments`) must also be

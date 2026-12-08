@@ -321,3 +321,39 @@ public struct PortalBundleIDs: Sendable {
         return enabled
     }
 }
+
+// MARK: Portal-only capabilities (#241; the catalog: PortalCapabilities.swift)
+
+extension PortalBundleIDs {
+    /// Enables portal-only capability `c` on `bundle`: nothing is sent when it is enabled already; otherwise its ID is
+    /// resolved from the portal's catalog and one PATCH sends the bundle ID's whole capability graph with it enabled.
+    /// Checked by reading the bundle ID again. No legacy fallback: no recorded `.action` post enables these.
+    public func enable(_ c: PortalCapabilityName, on bundle: PortalBundleID) async throws -> PortalCapabilityChange {
+        let before = try await document(bundle)
+        if try Self.capabilityEnabled(document: before, id: c.id, bundle: bundle.identifier) == true {
+            return PortalCapabilityChange(id: c.id.uppercased(), changed: false, catalogued: false)
+        }
+        let (id, catalogued) = try await PortalCapabilities(portal: portal).resolve(c, for: bundle)
+        if id != c.id.uppercased(), try Self.capabilityEnabled(document: before, id: id, bundle: bundle.identifier) == true {
+            return PortalCapabilityChange(id: id, changed: false, catalogued: catalogued)
+        }
+        guard let team = await portal.teamID else {
+            throw XlessError(.account, "no team is selected for the developer portal", fix: "pass --team <TEAM_ID>")
+        }
+        let body = try Self.enableBody(document: before, capabilityID: id, teamID: team, bundle: bundle.identifier)
+        let path = "v1/bundleIds/\(bundle.id)"
+        let response = try await portal.jsonAPIResponse("PATCH", path, body: body)
+        if !response.isSuccess {
+            let refusal = AppleWebFailure.refused(.developerPortal, method: "PATCH", path: "/services-account/\(path)", response: response, page: Self.page)
+            // 5xx or a timeout: the change may have been made; the bundle ID says.
+            guard response.status >= 500 || response.status == 408,
+                  (try? Self.capabilityEnabled(document: try await document(bundle), id: id, bundle: bundle.identifier)) == true else { throw refusal }
+            return PortalCapabilityChange(id: id, changed: true, catalogued: catalogued)
+        }
+        guard try Self.capabilityEnabled(document: try await document(bundle), id: id, bundle: bundle.identifier) == true else {
+            throw XlessError(.account, "the developer portal accepted the change to \(bundle.identifier), but \(c.name) is not enabled on it",
+                             fix: "check it at \(Self.page) (\(AppleWebFailure.undocumented))")
+        }
+        return PortalCapabilityChange(id: id, changed: true, catalogued: catalogued)
+    }
+}
