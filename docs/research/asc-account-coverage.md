@@ -29,7 +29,7 @@ EOF
 | Area | Documented API (API key) | Not in the API, so the web session | xless |
 |---|---|---|---|
 | Devices | `devices`: list, register, rename, enable/disable (no delete) | | [`xless devices`](../apple-account.md#xless-devices) |
-| Bundle IDs and capabilities | `bundleIds`, `bundleIdCapabilities` (28 capability types) | | [`xless bundle-ids`](../apple-account.md#xless-bundle-ids) |
+| Bundle IDs and capabilities | `bundleIds`, `bundleIdCapabilities` (28 capability types) | portal-only capabilities (no API type): enable | [`xless bundle-ids`](../apple-account.md#xless-bundle-ids) |
 | Merchant IDs, pass type IDs | `merchantIds`, `passTypeIds` | assigning a merchant ID to a bundle ID (a portal step xless does not do) | [`xless merchant-ids`](../apple-account.md#xless-merchant-ids) |
 | Certificates | `certificates` (18 types; no Developer ID Installer) | | [`xless certs`](../apple-account.md#xless-certs) |
 | Provisioning profiles | `profiles` (14 types): list, create, delete (no update) | | [`xless profiles`](../apple-account.md#xless-profiles) |
@@ -89,11 +89,16 @@ those sources. The real-account check is [#105](https://github.com/fmsouza/xless
 |---|---|---|
 | `POST QH65B2/account/listTeams.action` | `xless team list`, choosing the team | fastlane `spaceship/portal/portal_client.rb` |
 | `POST QH65B2/account/ios/profile/listProvisioningProfiles.action` (one item) | the CSRF tokens a write needs | fastlane `spaceship/portal/portal_client.rb` |
-| `GET v1/bundleIds?filter[identifier]=…`, `GET v1/bundleIds/{id}`, `PATCH v1/bundleIds/{id}` (the whole capability graph) | assigning app groups and iCloud containers | App Store Connect CLI `internal/web/developer_bundle_ids.go`, `developer_app_groups.go` |
+| `GET v1/bundleIds?filter[identifier]=…`, `GET v1/bundleIds/{id}`, `PATCH v1/bundleIds/{id}` (the whole capability graph) | assigning app groups and iCloud containers; enabling portal-only capabilities (one more `bundleIdCapabilities` entry, `enabled: true`) | App Store Connect CLI `internal/web/developer_bundle_ids.go`, `developer_app_groups.go`; fastlane `spaceship/connect_api/provisioning/provisioning.rb` (`patch_bundle_id_capability`) |
+| `GET v1/capabilities?filter[bundleId]=…` | the capabilities the portal offers a bundle ID, to find a portal-only capability's ID (`xless live-check` compares them with xless's table) | fastlane `spaceship/connect_api/provisioning/provisioning.rb` (`get_available_bundle_id_capabilities`); the IDs: `spaceship/connect_api/models/bundle_id_capability.rb` |
 | `POST QH65B2/account/ios/identifiers/listApplicationGroups.action`, `addApplicationGroup.action` | `xless app-groups list`, `create` | fastlane `spaceship/portal/portal_client.rb` |
 | `GET`, `POST v1/cloudContainers`; fallback `POST QH65B2/account/cloudContainer/listCloudContainers.action`, `addCloudContainer.action` | `xless icloud-containers list`, `create` | App Store Connect CLI `internal/web/developer_icloud_containers*.go`; fastlane |
 | `POST QH65B2/account/ios/identifiers/assignApplicationGroupToAppId.action`, `assignCloudContainerToAppId.action` | fallback when `PATCH v1/bundleIds/{id}` is refused as if it did not exist | fastlane `spaceship/portal/portal_client.rb` |
 | `POST QH65B2/account/auth/key/list`, `…/get`, `…/v2/create`, `…/download` (once), `…/revoke` | `xless keys` | fastlane `spaceship/portal/portal_client.rb` (L816–885), `spaceship/portal/key.rb`; App Store Connect CLI `internal/web/developer_sign_in_keys.go` |
+
+fastlane's `patch_bundle_id_capability` sends the one capability alone; xless sends the whole graph plus the new entry,
+as for app groups, which is safe whether the portal merges the list or replaces it. Which of the two it does is not
+verified.
 
 The `v1/…` portal requests are JSON:API sent as `POST` with `X-HTTP-Method-Override` (a `GET` carries its query in the
 body), as the portal's pages do. Writes first get the `csrf` / `csrf_ts` tokens, and every answer's tokens go back on the
@@ -110,6 +115,6 @@ next request.
 Everything above runs in the tests against recorded answers only. What a real account still has to confirm, per area,
 is listed in [#105](https://github.com/fmsouza/xless/issues/105); the biggest unknowns are the web session's shapes
 (session and provider switch, team listing, the GET-override envelope, `v1/cloudContainers`, the `PATCH` of a bundle
-ID's capability graph, the auth-key create answer, the App Privacy publish state on a new app) and a few documented
+ID's capability graph, `v1/capabilities` and the portal-only capability IDs (#241), the auth-key create answer, the App Privacy publish state on a new app) and a few documented
 requests whose bodies the spec allows but Apple may refuse (capability settings, the price schedule with local IDs,
 availability created with every territory, resubmitting a rejected version).

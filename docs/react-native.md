@@ -242,23 +242,28 @@ Refused before any App Store Connect call:
 
 ## Capabilities
 
-| Enabled by xless through the App Store Connect API | Portal only |
+| Enabled by xless through the App Store Connect API | Portal-only: Apple ID web session |
 |---|---|
 | Every capability with an entitlement key: Push Notifications (`aps-environment`), iCloud, Sign in with Apple, Associated Domains, AutoFill Credential Provider, App Groups, Apple Pay, HealthKit, NFC Tag Reading, Data Protection… ([the full list](apple-account.md#what-sign-enables)). For App Groups, iCloud and Apple Pay, the capability, not the group, container or merchant ID | App Attest, Declared Age Range, Increased Memory Limit, Extended Virtual Address Space, Family Controls, and any other capability the API has no type for |
 
 Capabilities can also be listed, enabled and disabled by hand with
 [`xless bundle-ids capabilities`](apple-account.md#xless-bundle-ids).
 
-**Portal-only capability.** When a profile lacks a key the API cannot enable, `sign` regenerates the profile once, in case it was enabled by hand since. If the key is still missing it stops:
+**Portal-only capability.** The API cannot enable these; the Apple ID web session can. With a session kept by
+`xless auth login --keep`, `sign` enables the capability itself and regenerates the profile once. Without one, it
+regenerates the profile once, in case the capability was enabled by hand since; if the key is still missing it stops:
 
 ```
-[sign] entitlement 'com.apple.developer.devicecheck.appattest-environment' is not granted by the provisioning profile for com.example.myapp; xless cannot enable this capability automatically — enable the matching capability (App Attest) for com.example.myapp at developer.apple.com/account/resources/identifiers, then re-run. Finish every step before re-running: each run regenerates the profiles that still lack something
+[sign] entitlement 'com.apple.developer.devicecheck.appattest-environment' is not granted by the provisioning profile for com.example.myapp; its capability (App Attest) is portal-only: the App Store Connect API cannot enable it — enable it with `xless bundle-ids capabilities com.example.myapp enable APP_ATTEST` (Apple ID web session) or at developer.apple.com/account/resources/identifiers, then re-run; after `xless auth login --keep`, `sign` enables it by itself. Finish every step before re-running: each run regenerates the profiles that still lack something
 ```
 
-1. Go to developer.apple.com/account/resources/identifiers.
-2. Open the bundle ID named in the message.
-3. Tick the capability under **Capabilities**, then **Save**.
-4. Run `sign` (or `xless run --docker --config … --from sign`) again.
+Then one of:
+
+1. `xless auth login --keep`, then run `sign` (or `xless run --docker --config … --from sign`) again: it enables the
+   capability and refreshes the profile.
+2. `xless bundle-ids capabilities <bundle-id> enable <ID>` (the ID the message names), then run `sign` again.
+3. At developer.apple.com/account/resources/identifiers, open the bundle ID, tick the capability under
+   **Capabilities**, **Save**, then run `sign` again.
 
 To ship a test build without the capability, drop the key with `entitlements.remove` instead.
 
@@ -413,7 +418,7 @@ Errors read `[stage] cause — fix`. Exit codes: config 10, prepare 19, build 12
 | 12 | `[build] dyld would refuse … image(s) of the simulator app` | Report the binary (as for `finalize`'s LINKEDIT check). |
 | 12, 13–17 | `--destination simulator builds stop at build` | Install the `.app` from `.xless/build/ios-simulator/app` with `make sim-launch` (on a Mac); ship a device build without `--destination`. |
 | — | the app dies at launch in `make sim-launch` | Read `crash/*.ips` and `console.log`. `dyld … Symbol not found` names the framework that lacks a symbol another one expects: two of the app's dependencies disagree (an Expo precompiled framework and a package built from source at another version). `UIScene life cycle is required` is the [known gap](#known-gaps). |
-| 15 | `[sign] entitlement '…' is not granted … enable the matching capability (…)` | A portal-only capability: [enable it by hand](#capabilities), or drop it with `entitlements.remove`. |
+| 15 | `[sign] entitlement '…' is not granted … portal-only` | A portal-only capability: enable it ([how](#capabilities)), or drop it with `entitlements.remove`. |
 | 15 | `[sign] identifiers.replace changed since finalize …` | The Info.plists carry the map `finalize` applied. Run again from `finalize` (`--from finalize`). |
 | 15 | `[sign] app group … is not in the provisioning profiles of …` | Create and assign the group in the portal ([steps](#capabilities)), or map it with `identifiers.replace`. |
 | 15 | `[sign] entitlement 'com.apple.developer.icloud-container-identifiers' value '…' is not allowed` (or `…in-app-payments`) | Create the iCloud container or merchant ID and assign it to the bundle ID in the portal, as the message lists ([more](apple-account.md#what-sign-enables)). |

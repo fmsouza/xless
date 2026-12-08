@@ -43,7 +43,8 @@ and send where, in [security.md](security.md). On [Windows](native-install.md#wi
 ## The Apple ID web session
 
 A few things have no documented App Store Connect API: creating the app record, App Store Connect API keys, auth keys
-(APNs, Sign in with Apple), App Privacy, app groups and iCloud containers. The commands that do them use your Apple ID
+(APNs, Sign in with Apple), App Privacy, app groups, iCloud containers and portal-only capabilities (Increased Memory
+Limit, App Attest, …). The commands that do them use your Apple ID
 instead, through the web interfaces Apple's own pages use (`appstoreconnect.apple.com/iris` and `/olympus`, and
 `developer.apple.com/services-account`), and their `--help` says so. They are undocumented and may change; when one
 fails, the error says which interface it was and which page to use in a browser meanwhile.
@@ -274,6 +275,7 @@ xless bundle-ids delete com.example.app               # asks first: profiles tha
 xless bundle-ids capabilities com.example.app list
 xless bundle-ids capabilities com.example.app enable ICLOUD --setting ICLOUD_VERSION=XCODE_6
 xless bundle-ids capabilities com.example.app enable APPLE_ID_AUTH
+xless bundle-ids capabilities com.example.app enable INCREASED_MEMORY_LIMIT   # Apple ID web session
 xless bundle-ids capabilities com.example.app disable GAME_CENTER   # asks first
 ```
 
@@ -291,9 +293,32 @@ enables the capabilities their entitlements need ([below](#what-sign-enables)); 
   `PERSONAL_VPN`, `APP_GROUPS`, `HEALTHKIT`, `HOMEKIT`, `WIRELESS_ACCESSORY_CONFIGURATION`, `APPLE_PAY`, `DATA_PROTECTION`,
   `SIRIKIT`, `NETWORK_EXTENSIONS`, `MULTIPATH`, `HOT_SPOT`, `NFC_TAG_READING`, `CLASSKIT`, `AUTOFILL_CREDENTIAL_PROVIDER`,
   `ACCESS_WIFI_INFORMATION`, `NETWORK_CUSTOM_PROTOCOL`, `COREMEDIA_HLS_LOW_LATENCY`, `SYSTEM_EXTENSION_INSTALL`,
-  `USER_MANAGEMENT` and `APPLE_ID_AUTH` (Sign in with Apple). Other portal capabilities (App Attest, Declared Age Range,
-  Family Controls, …) are not in the API: enable them on
-  [developer.apple.com](https://developer.apple.com/account/resources/identifiers).
+  `USER_MANAGEMENT` and `APPLE_ID_AUTH` (Sign in with Apple).
+- **Portal-only capabilities** have no type in the API. `enable` turns them on through the
+  [Apple ID web session](#the-apple-id-web-session) (the kept one, else a sign-in), named by the developer portal's ID in
+  any case (`increased-memory-limit` too):
+
+  | ID | Developer portal name |
+  |---|---|
+  | `APP_ATTEST` | App Attest |
+  | `DECLARED_AGE_RANGE` | Declared Age Range |
+  | `INCREASED_MEMORY_LIMIT` | Increased Memory Limit |
+  | `EXTENDED_VIRTUAL_ADDRESSING` | Extended Virtual Address Space |
+  | `FAMILY_CONTROLS` | Family Controls |
+  | `USERNOTIFICATIONS_TIMESENSITIVE` | Time Sensitive Notifications |
+  | `USERNOTIFICATIONS_COMMUNICATION` | Communication Notifications |
+  | `CRITICAL_ALERTS` | Critical Alerts |
+  | `GROUP_ACTIVITIES` | Group Activities |
+  | `WEATHERKIT` | WeatherKit |
+  | `HEALTHKIT_RECALIBRATE_ESTIMATES` | HealthKit Estimate Recalibration |
+  | `FILEPROVIDER_TESTINGMODE` | FileProvider TestingMode |
+  | `MDM_MANAGED_ASSOCIATED_DOMAINS` | Associated Domains (MDM managed) |
+
+  The portal's own list of capabilities for the bundle ID decides the ID sent (by ID, then by name); one the portal does
+  not offer the team or the platform (some need Apple's approval first) is refused before anything is sent. The bundle
+  ID's other capabilities go back unchanged. One enabled already sends nothing. `disable` is left to
+  [developer.apple.com](https://developer.apple.com/account/resources/identifiers). With `--json`, `enable` prints
+  `{"bundleId", "capability", "name", "changed"}`.
 - **Settings:** three capabilities take one, given as `--setting KEY=OPTION`; without it, a capability being enabled
   gets the default and one enabled already keeps its own.
 
@@ -359,14 +384,16 @@ capability enabled already is left as it is. On macOS, the profile's push enviro
 | `SYSTEM_EXTENSION_INSTALL` | | `com.apple.developer.system-extension.install` |
 
 `IN_APP_PURCHASE` has no entitlement: enable it with `capabilities … enable`. A gated key with no API type (App Attest,
-Declared Age Range, the increased memory limit, …) is left to the portal: `sign` regenerates the profile once in case
-it was enabled by hand, then stops and names the capability to enable. When a key whose capability xless enabled is
+Declared Age Range, the increased memory limit, …: the [portal-only capabilities](#xless-bundle-ids)) is enabled
+through the Apple ID web session when `xless auth login --keep` kept one: `sign` enables it, then regenerates the profile
+once. Without a kept session (or with `--no-provisioning-updates`) it regenerates the profile once in case it was
+enabled by hand, then stops with the `xless bundle-ids capabilities <bundle-id> enable <ID>` command that does it. When a key whose capability xless enabled is
 still missing from the profile, `sign` stops with the `xless bundle-ids capabilities` command that shows it. iCloud
 containers (`…icloud-container-identifiers`, `…ubiquity-container-identifiers`), app groups
 (`com.apple.security.application-groups`) and merchant IDs (`com.apple.developer.in-app-payments`) must also be
 assigned to the bundle ID, which the API cannot do: an identifier the profile does not list stops `sign` with the
 commands that create and assign it ([`xless icloud-containers` and `xless app-groups`](#xless-app-groups-and-xless-icloud-containers),
-which use the Apple ID web session; `sign` itself never signs in) or, for a merchant ID, `xless merchant-ids create`
+which use the Apple ID web session; `sign` never signs in; it uses a kept session only for portal-only capabilities) or, for a merchant ID, `xless merchant-ids create`
 and the portal step. A capability Apple refuses to enable (one that needs
 its approval, or does not apply to the platform) stops `sign` with Apple's answer.
 

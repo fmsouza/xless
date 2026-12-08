@@ -169,9 +169,10 @@ not in it, because they match after `finalize`). These differences remain, each 
 - Not compared: weak vs. strong linkage. `BundleReport` records install names only. xless's link weak-links 13
   Swift overlays (contract doc, spike A). The `assets/` folder itself is also not compared, because the report lists
   files only.
-- The increased memory limit capability is portal-only: the App Store Connect API has no capability type for it.
-  It must be enabled by hand for the bundle ID in the developer portal; xless refreshes the provisioning profile
-  once to pick it up (`Capabilities.map` is empty).
+- The increased memory limit capability is portal-only: the App Store Connect API has no capability type for it
+  (`Capabilities.map` is empty). It is enabled through the Apple ID web session by
+  `xless bundle-ids capabilities … enable INCREASED_MEMORY_LIMIT`, or by `sign` with a kept session (#241); xless then
+  refreshes the provisioning profile once to pick it up.
 
 ## Tauri macOS
 
