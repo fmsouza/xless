@@ -26,8 +26,9 @@ public struct RunContext: Sendable {
     public var session: String?
     /// This is the start inside `xless session`.
     public var unlocked: Bool
-    /// This user's secret store (`VaultLocation.standard`): where a build started by Windows must find none.
-    public var store: String
+    /// Every place in this system where secrets of this user may be (`RunContext.secretPlaces`): where a build started by Windows must
+    /// find none. Asked only by such a build.
+    public var secretPlaces: @Sendable () -> [String]
     /// What a native run on a Mac needs before it asks anything or builds: an Xcode (the pin's, where there is one) when it
     /// builds, and the signer when it signs.
     public var prepareMac: (@Sendable (_ pin: String?, _ builds: Bool, _ signs: Bool) throws -> Void)?
@@ -39,7 +40,7 @@ public struct RunContext: Sendable {
     public var storeDistinguishesCase: (@Sendable (URL) throws -> Bool)?
 
     public init(environment: [String: String], xless: String, again: [String], share: String, useDocker: String, session: String?, unlocked: Bool,
-                store: String = "",
+                secretPlaces: @escaping @Sendable () -> [String] = { [] },
                 prepareMac: (@Sendable (_ pin: String?, _ builds: Bool, _ signs: Bool) throws -> Void)? = nil,
                 overlayLacks: (@Sendable (_ kind: OverlayKind, _ environment: [String: String]) -> [String])? = nil,
                 storeDistinguishesCase: (@Sendable (URL) throws -> Bool)? = nil) {
@@ -50,10 +51,35 @@ public struct RunContext: Sendable {
         self.useDocker = useDocker
         self.session = session
         self.unlocked = unlocked
-        self.store = store
+        self.secretPlaces = secretPlaces
         self.prepareMac = prepareMac
         self.overlayLacks = overlayLacks
         self.storeDistinguishesCase = storeDistinguishesCase
+    }
+}
+
+extension RunContext {
+    /// Every place in this system where secrets of this user may be, for a build started by Windows to find none of (`WSLBuildCheck`),
+    /// for this environment and for the user's home alone (`wsl.exe --exec` sets no XDG_*): the vault (`vault` of an environment),
+    /// testflight.env, pass's store, the files of a Secret Service keyring (GNOME Keyring's, KWallet's), and config.yml when it names
+    /// another backend than the vault, or cannot be read (a helper keeps secrets where it does).
+    public static func secretPlaces(environment: [String: String], vault: ([String: String]) -> String) -> [String] {
+        secretPlaces(environment: environment, homes: [WSLBuildCheck.passwdHome()].compactMap { $0 }, vault: vault)
+    }
+
+    static func secretPlaces(environment: [String: String], homes: [String], vault: ([String: String]) -> String) -> [String] {
+        func absolute(_ path: String?) -> String? { path.flatMap { $0.hasPrefix("/") ? $0 : nil } }
+        let alone = ([environment["HOME"]] + homes).compactMap(absolute).map { ["HOME": $0] }
+        var out: [String] = []
+        for each in [environment] + alone {
+            let home = absolute(each["HOME"]) ?? NSHomeDirectory()
+            let data = absolute(each["XDG_DATA_HOME"]) ?? "\(home)/.local/share"
+            var places = [vault(each), ProjectRun.environmentFile(each), "\(home)/.password-store", "\(data)/keyrings", "\(data)/kwalletd"]
+            if let pass = absolute(each["PASSWORD_STORE_DIR"]) { places.append(pass) }
+            if (try? UserConfig.secretsBackend(env: each)) != .vault { places.append(UserConfig.file(env: each).path) }
+            for place in places where !out.contains(place) { out.append(place) }
+        }
+        return out
     }
 }
 
@@ -285,7 +311,8 @@ public final class ProjectRun {
             host.show(RunText.commandLine(shown ?? words))
             return (0, "")
         }
-        let environment = environment(sees, told: told).merging(adding) { $1 }.filter { !without.contains($0.key) }
+        // (what is added is the run's own: a name in `without` that the environment had does not take it away)
+        let environment = environment(sees, told: told).filter { !without.contains($0.key) }.merging(adding) { $1 }
         let step = RunStep(words, environment: environment, directory: directory, output: output, confined: confined)
         let started: StartedStep
         do { started = try cleanup.start(step) } catch {
@@ -434,8 +461,8 @@ public final class ProjectRun {
 
     /// `xless run --started-by-windows <project>`, which the Windows xless starts in its own WSL distribution (#200): before anything,
     /// every fact of that distribution is checked (`WSLBuildCheck`); then the project is built, natively, to finalize at most, with no
-    /// secret, no store, no session and nothing asked. Nothing is signed while a question of `WSLDistribution.unsettled` is open. Neither
-    /// testflight.env nor XLESS_SELF is read: the xless that builds is the one that runs, which the check looked at.
+    /// secret, no store, no session and nothing asked. Nothing is signed while a question of `WSLDistribution.unsettled` is open. testflight.env
+    /// is not read, and the xless that builds is the one the check looked at (`context.xless`: XLESS_SELF only with XLESS_RUN_AS_SCRIPT=1).
     private func startedByWindows() throws -> Int32 {
         guard case .project(let given) = request.target else { throw RunStop.usage("--started-by-windows is for a project directory, not --config") }
         guard context.useDocker == "0" else {
@@ -447,7 +474,7 @@ public final class ProjectRun {
         if !WSLDistribution.maySign, span.to > .finalize || span.from > .finalize {
             throw RunStop.usage("a run started by the Windows xless does not sign yet: \(WSLDistribution.unsettled.map(\.id).joined(separator: ", ")) are not settled (docs/research/wsl-builds.md)")
         }
-        let problems = host.wslBuildProblems(executable: context.xless, store: context.store)
+        let problems = host.wslBuildProblems(executable: context.xless, secretPlaces: context.secretPlaces())
         guard problems.isEmpty else {
             throw RunStop(code: 2, message: "testflight: this is not xless's WSL distribution as a build started by Windows needs it, so nothing is built:\n"
                 + problems.map { "  - \($0)" }.joined(separator: "\n"))

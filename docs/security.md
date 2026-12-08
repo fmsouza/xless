@@ -782,17 +782,24 @@ Before it starts anything, it checks, and refuses with every fact that does not 
 1. The kernel is WSL 2's.
 2. `/etc/wsl.conf` says those six settings so that WSL reads them for certain ([read strictly](research/wsl-builds.md#the-design)),
    and it, `/etc` and `/` are root's, writable by root alone, and no links.
-3. Interop is off (the sockets of `/run/WSL`, as above); what cannot be read counts as on.
+3. Interop is off (the sockets of `/run/WSL`, as above): a `/run/WSL` that is not there counts as off (there is no socket to reach),
+   one that cannot be read as on.
 4. Nothing of Windows is mounted, read-only either (`9p`, `virtiofs`, `drvfs` in `/proc/self/mountinfo`): reading Windows' files is a
    way to them too.
 5. There is no `/dev/dxg` (the GPU is not shared).
 6. It does not run as root, its user is in no `sudo`, `admin` or `wheel` group, and there is no `sudo`.
 7. The xless that runs is `/opt/xless/bin/xless`, no link, and it and every directory above it are root's, writable by root alone.
-8. There is no secret store of this user in the distribution: the Windows store is the only one.
+8. No secrets of this user are in the distribution, wherever xless or a helper of it keeps them: none of the vault (where
+   `XDG_DATA_HOME` puts it, and where it is without it, as `wsl.exe --exec` sets none), `testflight.env` (`XLESS_TESTFLIGHT_ENV`'s and
+   `~/.config/xless/testflight.env`), `pass`'s store (`PASSWORD_STORE_DIR`'s and `~/.password-store`), the files of a Secret Service
+   keyring (`keyrings` and `kwalletd` in the data directory), and no `config.yml` that names another backend than the vault (or cannot
+   be read): such a helper keeps its secrets where it does. Each is looked at for `HOME` and for the user's home in the user database.
+   The Windows store is the only one.
 
 Then it **builds only**: one process, `xless ship … --to finalize` at most, under the [filter](#in-wsl), with no secret variable (of its
 environment only the system's and xless's own that name none), no store opened, no `auth status`, nothing asked, and what it left
-running ended after it. Neither `testflight.env` nor `XLESS_SELF` is read: what builds is the xless that was checked. **It does not
+running ended after it. `testflight.env` is not read, and what builds is the xless that was checked: the one that runs, or, where
+`XLESS_RUN_AS_SCRIPT=1` (`scripts/testflight.sh`'s run), the one `XLESS_SELF` names, which must then be `/opt/xless/bin/xless`. **It does not
 sign** while a question of [research/wsl-builds.md](research/wsl-builds.md#to-settle-before-it-may-sign) is open: anything past
 `finalize` is refused.
 

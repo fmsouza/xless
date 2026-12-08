@@ -209,6 +209,10 @@ import XlessCore
         #expect(host.became == nil && host.orphanLog == ["keep after 0", "end after 1"])
         #expect(host.checked == [["xless", home.store]])
         #expect(host.lines.contains("==> TestFlight: stopped after finalize (--to), nothing delivered"))
+        // XLESS_NO_SECRET_STORE given to the run is the run's own, never another value
+        let preset = FakeRunHost(isWSL: true, answer: home.answer())
+        #expect(try home.run(["--started-by-windows", home.project, "--to", "finalize"], docker: false, host: preset, environment: ["XLESS_NO_SECRET_STORE": "0"]) == 0)
+        #expect(preset.allSteps.map { $0.environment["XLESS_NO_SECRET_STORE"] } == ["1"])
         // where it stops before, and where it starts, it says so
         let earlier = FakeRunHost(isWSL: true, answer: home.answer())
         #expect(try home.run(["--started-by-windows", home.project, "--from", "prepare", "--to=build"], docker: false, host: earlier) == 0)

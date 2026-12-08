@@ -30,8 +30,8 @@ struct WSLBuildCheck {
     var groups: [String]
     /// The xless that runs (its path, links resolved).
     var executable: String
-    /// The secret store's directory of this user (`VaultLocation.standard`).
-    var store: String
+    /// Every place where secrets of this user may be (`RunContext.secretPlaces`).
+    var secretPlaces: [String]
     /// Where /run/WSL is looked at, in the file system itself (tests); "" is /.
     var root: String
     /// `lstat` of a path; nil: nothing is there (or it cannot be seen).
@@ -88,10 +88,13 @@ struct WSLBuildCheck {
             let open = changeable(paths)
             if !open.isEmpty { say("\(list(open)) could be changed by another user than root, and with it the xless that runs here: give \(open.count == 1 ? "it" : "them") to root, writable by root alone") }
         }
-        if !store.hasPrefix("/") {
-            say("where the secret store of this user is cannot be told (\(RunText.printable(store))), so whether one is in this distribution cannot either")
-        } else if node(store) != nil {
-            say("a secret store is in this distribution (\(RunText.printable(store))), where build code could read it: the Windows xless's store is the only one for builds started by Windows; move its secrets there, then remove it")
+        if secretPlaces.isEmpty || !secretPlaces.allSatisfy({ $0.hasPrefix("/") }) {
+            say("where secrets of this user may be cannot be told (\(list(secretPlaces))), so whether some are in this distribution cannot either")
+        } else {
+            let found = secretPlaces.filter { node($0) != nil }
+            if !found.isEmpty {
+                say("secrets of this user may be in this distribution (\(list(found))), where build code could read them: the Windows xless's store is the only one for builds started by Windows; move them there (xless secrets migrate, xless secrets import-env), then remove them")
+            }
         }
         return out
     }
@@ -107,16 +110,25 @@ struct WSLBuildCheck {
 
 extension WSLBuildCheck {
     /// Of this system, as it is.
-    static func here(executable: String, store: String) -> WSLBuildCheck {
+    static func here(executable: String, secretPlaces: [String]) -> WSLBuildCheck {
         var name = utsname()
         let release = uname(&name) == 0 ? withUnsafeBytes(of: name.release) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } : ""
-        return WSLBuildCheck(isWSL: xless_is_wsl_kernel() == 1, release: release, uid: getuid(), groups: groupNames(), executable: executable, store: store, root: "",
+        return WSLBuildCheck(isWSL: xless_is_wsl_kernel() == 1, release: release, uid: getuid(), groups: groupNames(), executable: executable, secretPlaces: secretPlaces, root: "",
                              node: { path in
                                  var info = stat()
                                  guard lstat(path, &info) == 0 else { return nil }
                                  return Node(uid: UInt32(info.st_uid), mode: UInt32(info.st_mode) & 0o7777, isLink: info.st_mode & S_IFMT == S_IFLNK)
                              },
                              read: { FileManager.default.contents(atPath: $0).map { String(decoding: $0, as: UTF8.self) } })
+    }
+
+    /// The home directory of this process's user, as the user database has it (whatever HOME says); nil: it has none.
+    static func passwdHome() -> String? {
+        var entry = passwd(), result: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: 1 << 16)
+        guard getpwuid_r(getuid(), &entry, &buffer, buffer.count, &result) == 0, result != nil, let dir = entry.pw_dir else { return nil }
+        let home = String(cString: dir)
+        return home.hasPrefix("/") ? home : nil
     }
 
     /// The names of this process's groups; one without a name is its number.

@@ -91,7 +91,7 @@ enum ProjectRunner {
         let context = RunContext(environment: env, xless: isScript(env) ? env["XLESS_SELF"].flatMap { $0.isEmpty ? nil : $0 } ?? "xless" : exe.path,
                                  again: [exe.path] + PosixRunHost.arguments.dropFirst(), share: share.path, useDocker: useDocker,
                                  session: XlessSession.agent, unlocked: !(env["XLESS_RUN_UNLOCKED"] ?? "").isEmpty,
-                                 store: VaultLocation.standard(env: env).directory.path,
+                                 secretPlaces: { RunContext.secretPlaces(environment: env) { VaultLocation.standard(env: $0).directory.path } },
                                  prepareMac: isScript(env) ? nil : MacNative.prepare,
                                  // (scripts/testflight.sh's run is as it always was: its stages say what they lack)
                                  overlayLacks: isScript(env) ? nil : overlayLacks,

@@ -62,7 +62,7 @@ public protocol RunHost: AnyObject, Sendable {
     var windowsInReach: WindowsReach { get }
     /// Why this is not xless's own WSL distribution as a build started by the Windows xless needs it (`WSLBuildCheck`), one sentence
     /// each; empty: it is. `executable` is the xless that runs, `store` this user's secret store.
-    func wslBuildProblems(executable: String, store: String) -> [String]
+    func wslBuildProblems(executable: String, secretPlaces: [String]) -> [String]
     /// From here on this process is the parent of what its descendants leave behind when they end (a Linux child subreaper): all that
     /// a step started can be found, whatever session it is in. False: not here.
     func keepOrphans() -> Bool
