@@ -78,6 +78,59 @@ again: it resubmits. When `live-check` or any step finds that Apple disagrees wi
 finding, linked from [research/m7-live-checklist.md](research/m7-live-checklist.md)), install the fixed build, and run
 the script again.
 
+## Finishing with a real app (#181)
+
+The run of 2026-11-24 stopped at App Review. What it did not check ([#181](https://github.com/fmsouza/xless/issues/181))
+is checked on the next real release of a real app, with `--real-app`: a second mode of the same script that takes the
+app's version, which you submitted, through App Review, `xless release publish`, the security checks and the closing
+question. It submits nothing, and creates or removes nothing on the account: there is no `--cleanup`.
+
+**Before submitting** (decided then, not later):
+
+- Submit with `xless release submit --release manual`. `--release auto` or a date never stops at *Pending Developer
+  Release*, so `release publish` would go unchecked: the script records step 6 as `SKIPPED` then.
+- Leave China mainland (`CHN`) out of `availability.territories`, unless the app's App Compliance declarations are
+  already answered: answering them is a visit to App Store Connect, which fails step 9
+  ([#179](https://github.com/fmsouza/xless/issues/179), [troubleshooting](troubleshooting.md#apple-account-commands)).
+- Keep `version` in `appstore/app.yml` on the submitted version, or set `XLESS_M7_APP_VERSION` to it.
+
+**Run** it from this checkout, on the machine with the store and the toolchain:
+
+```sh
+export XLESS_M7_TEAM=ABCDE12345                       # the only variable it needs
+scripts/acceptance-m7.sh --real-app <app>/appstore --run <app>    # or --run <app>/<overlay.yml>
+```
+
+Run it again after each stop: exit code 75 while the version is in review (or give `--wait`), 76 when Apple rejected it
+(fix it, resubmit with `--release manual`, run it again). `--status`, `--dry-run` and `--contract` work as above, with
+`--real-app <dir>` given each time; `--run` is kept from the first run that gives it. Its state is
+`~/.local/state/xless-m7-real-app` (`$XLESS_M7_DIR-real-app` when `XLESS_M7_DIR` is set), never the kit's; it refuses
+another app's directory. Before anything is recorded it reads the app's identity, unrecorded (`xless release status`,
+`xless apps show`, `xless bundle-ids list`), to hide it; when `release status` cannot read the version (an `app.yml`
+that already names the next one: set `XLESS_M7_APP_VERSION`), it stops there with exit code 2 and records nothing.
+
+| Step | What the script runs | Where a person is needed |
+|---|---|---|
+| 0 | `XLESS_LIVE_APPLE=1 xless live-check --app <the app>`: the app's reads, its review submission among them | The store's passphrase (once, at the start: the app's IDs are read first, to be hidden), and the sign-in when no session is kept |
+| 6 | `xless release status --json` until *Pending Developer Release*, then `xless release publish --json`; the version's state afterwards must be a released one. A version already released when the script first looks is `SKIPPED` (publish not checked). The processes of the step are watched | Waiting for App Review |
+| 7 | As the kit's step 7, with the processes of step 6 and of `xless run <app> --to package --no-provisioning-updates` watched: that build signs and packages with the store, uploads nothing (Apple takes no build of an approved version) and changes nothing on the account; its output, which names the app's sources, stays on the terminal. Then `xless secrets lock`, `xless auth logout` and `xless lock`, each followed by a look at what `xless auth status` and the kernel keyring still hold. A store that is not the vault (moved by `xless secrets migrate`) is noted, its `strings` not run. Key files outside the app's project, and core dumps of other programs than xless (only xless's fail the step), are counted in the record and listed on the terminal only | A sign-in, only if none was traced before |
+| 9 | — | The answer: from the submission to the release, was a portal opened in a browser? |
+
+**What it never records**, on top of what the kit hides: the app's bundle ID, its App Store names (`name.txt` and App
+Store Connect's), its SKU, its product names, the ID and name of its bundle ID in the developer portal, and every App
+Store Connect ID of it (app, app info, version, build, submission); its paths are shown as `<appstore>`, `<project>` and
+`<overlay>`. The record goes [between its own markers](#record-of-the-real-app), at the end of
+this page; the kit's record above is left alone. Read it before committing it, tick #181's boxes and those of
+[research/m7-live-checklist.md](research/m7-live-checklist.md) it answers.
+
+**By hand, when the path comes up** (they need a new app or a new locale, which a real release may not have): note what
+was seen in #181, without IDs, and never commit a trace.
+
+- [#165](https://github.com/fmsouza/xless/issues/165): the first `xless provision apply` of a new app prints
+  `waiting for the App Store Connect API to show app …` and goes on.
+- [#163](https://github.com/fmsouza/xless/issues/163): after a locale is added to `appstore/`,
+  `xless store push --verbose 2>trace.txt` shows a 409 on `appStoreVersionLocalizations` followed by a PATCH, and exits 0.
+
 ## What is recorded, and what is not
 
 Every command and its output, through `xless secrets redact` (the rules of `--verbose` traces: keys, tokens, cookies,
@@ -120,6 +173,8 @@ The maintainer ended the run after the submission, to check the rest with a real
 - the security checks of step 7;
 - step 9: the person was not asked. Nothing in the steps above needed a portal. Removing the app record at the end does:
   it has no API.
+
+They are checked on a real app with [`--real-app`](#finishing-with-a-real-app-181).
 
 ### What was done outside the script
 
@@ -1644,3 +1699,9 @@ forgot the kept Apple ID session
 ```
 Left in place (Apple has no API to delete them): the app record of dev.xless.m7.a7000e1 and its bundle ID. _Corrected by hand: the kit also named the TestFlight group and the builds, but the group was deleted and the three builds expired before this cleanup._
 <!-- acceptance-m7:record:end -->
+
+<!-- acceptance-m7:real-app:begin -->
+## Record of the real app
+
+Not run yet: see [Finishing with a real app](#finishing-with-a-real-app-181).
+<!-- acceptance-m7:real-app:end -->

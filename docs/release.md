@@ -35,4 +35,6 @@ xless release publish                         # once approved, when you choose
 Nothing is sent to App Review but by `release submit`. Every option: [`xless release`](apple-account.md#xless-release).
 
 What was tried on a real account so far: the submission, and withdrawing it. The approval and `release publish` were not
-([acceptance-m7.md](acceptance-m7.md#what-the-run-did-not-check), [#181](https://github.com/fmsouza/xless/issues/181)).
+([acceptance-m7.md](acceptance-m7.md#what-the-run-did-not-check), [#181](https://github.com/fmsouza/xless/issues/181)):
+`scripts/acceptance-m7.sh --real-app` checks them on the next real release
+([how](acceptance-m7.md#finishing-with-a-real-app-181)).

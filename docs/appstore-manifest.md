@@ -313,7 +313,10 @@ The parts, in the order they are sent (`--only` chooses):
     each territory whose availability differs is changed on its own; taking the app off sale in a territory is shown
     as a deletion (`- availability in CAN`) and asked first (or `--yes`). App Store Connect's API sets `newTerritories`
     only when the availability is created: a different value later is a note, not a change. A territory App Store
-    Connect does not list for the app stops the push.
+    Connect does not list for the app stops the push. `territories: all` includes China mainland (`CHN`), where a new
+    app is not accepted for review until its App Compliance declarations are answered in App Store Connect, which has no
+    API for them ([troubleshooting.md](troubleshooting.md#apple-account-commands)): list the territories without `CHN` to
+    stay in the terminal.
 - **`privacy`**: the App Privacy answers, through the Apple ID web session, then published; see
   [App Privacy](#app-privacy-xless-store-privacy). Like pricing, it needs no version.
 - **`iap`** and **`subscriptions`**: the in-app purchases and subscriptions; see [below](#in-app-purchases-and-subscriptions).

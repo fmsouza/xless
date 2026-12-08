@@ -18,6 +18,8 @@ Where each one is answered:
   `warn` (it decoded, but fields xless reads never came back: read the line), `FAIL` (an error, or an answer xless
   cannot read) or `skip`. It runs again after step 2 (with the new API key) and after step 4 (with the app).
 - **step N**: the kit's step N of #105, recorded in [acceptance-m7.md](../acceptance-m7.md).
+- **real app**: `scripts/acceptance-m7.sh --real-app` ([how](../acceptance-m7.md#finishing-with-a-real-app-181)): steps 0, 6, 7
+  and 9 on the release of a real app, its version submitted with `--release manual`.
 - **by hand**: a command to run on the same account once the kit is done (its output goes in the issue or the record).
 - **not in #105**: needs something the acceptance does not have (a second team, a hardware key, a paid app…); left
   for when it is available.
@@ -102,9 +104,9 @@ Where each one is answered:
 - [x] an internal group created by provision; a tester added (`POST /v1/betaTesters` for a team user); the build reaches them — **step 5** — _after [#173](https://github.com/fmsouza/xless/issues/173)_
 - [ ] tester refusal wording (409/422), app-wide removal, external groups, public links, beta review — **not in #105** (internal testing only); **by hand** with `testflight.external` in xless.yml
 - [x] `xless release submit --release manual`: pre-flight, the review submission created, the version added, submitted — **step 6** — _after [#177](https://github.com/fmsouza/xless/issues/177) and [#179](https://github.com/fmsouza/xless/issues/179) (China mainland)_
-- [ ] `reviewSubmissions` with `filter[state]` and `include=appStoreVersionForReview`; the items — **live-check** (submissions exist after step 6: run `scripts/acceptance-m7.sh --contract` again then) — _not run again after step 6; `xless release status` and `cancel` read the submission_
-- [ ] App Review to Pending Developer Release, or a rejection and a resubmission of `UNRESOLVED_ISSUES` — **step 6** — _withdrawn while waiting for review: [#181](https://github.com/fmsouza/xless/issues/181)_
-- [ ] `xless release publish` (the release request's answer) — **step 6** — _[#181](https://github.com/fmsouza/xless/issues/181)_
+- [ ] `reviewSubmissions` with `filter[state]` and `include=appStoreVersionForReview`; the items — **live-check** (submissions exist after step 6: run `scripts/acceptance-m7.sh --contract` again then; **real app** step 0 reads them) — _not run again after step 6; `xless release status` and `cancel` read the submission_
+- [ ] App Review to Pending Developer Release, or a rejection and a resubmission of `UNRESOLVED_ISSUES` — **step 6**, **real app** step 6 — _withdrawn while waiting for review: [#181](https://github.com/fmsouza/xless/issues/181)_
+- [ ] `xless release publish` (the release request's answer) — **step 6**, **real app** step 6 — _[#181](https://github.com/fmsouza/xless/issues/181)_
 - [ ] `earliestReleaseDate` for a scheduled release, phased release days — **not in #105** (manual release)
 - [ ] in-app purchases and subscriptions: list reads — **live-check**; every write, review screenshots, IAP price schedules, subscription prices, review items for product versions, sandbox history — **not in #105** (a free app with no products) — _read: ok, 0 products_
 
@@ -121,12 +123,12 @@ Where each one is answered:
 - [ ] a provision with products; drift after Apple copies a version; a declared app extension provisioned and signed — **not in #105**
 - [x] `xless run <app>` ships to TestFlight with every secret from the store only — **step 5**
 - [x] `xless run --docker` with the store: the build container gets no secret — **step 8** (an xless.yml project in Docker is one container that gets the store when it signs; the kit splits the run at `--to finalize` / `--from sign`) — _after [#175](https://github.com/fmsouza/xless/issues/175), the kit_
-- [ ] a native run with a remembered unlock: build tools get no keyring, no kept session — **step 7** (process environments, keyring) — _[#181](https://github.com/fmsouza/xless/issues/181)_
+- [ ] a native run with a remembered unlock: build tools get no keyring, no kept session — **step 7** (process environments, keyring), **real app** step 7 (`xless run --to package`, watched) — _[#181](https://github.com/fmsouza/xless/issues/181)_
 - [ ] a real Apple redirect (report downloads, asset uploads) keeps the Authorization header on Apple's host only — **step 4** (uploads), **by hand** (reports) — _the uploads of step 4 worked_
 - [ ] the Docker upload container gets the external-review demo password from the store — **not in #105** (no external testing)
 - [ ] stores written by older releases on other machines open and are upgraded — **not in #105** (a fresh machine)
 
 ## Security (#81, #104)
 
-- [ ] no secret file under `$HOME` but the store; `strings` on the store finds no key material; no secret in a process's environment or command line during a run; no core dump; no xless key in the kernel keyring after `lock` and `logout`; a `--verbose` trace has no token, cookie or key — **step 7** — _[#181](https://github.com/fmsouza/xless/issues/181); the processes watched in steps 5 and 8 had 0 findings_
-- [ ] neither portal opened in a browser — **step 9** — _[#181](https://github.com/fmsouza/xless/issues/181)_
+- [ ] no secret file under `$HOME` but the store; `strings` on the store finds no key material; no secret in a process's environment or command line during a run; no core dump; no xless key in the kernel keyring after `secrets lock`, `logout` and `lock`; a `--verbose` trace has no token, cookie or key — **step 7**, **real app** step 7 — _[#181](https://github.com/fmsouza/xless/issues/181); the processes watched in steps 5 and 8 had 0 findings_
+- [ ] neither portal opened in a browser — **step 9**, **real app** step 9 — _[#181](https://github.com/fmsouza/xless/issues/181)_
