@@ -1,0 +1,42 @@
+name: wsl-probe
+# Informational: what GitHub's Windows runners have of WSL 2 (docs/research/wsl-builds.md#runners, #200). Not a required check, and not
+# pr.yml, which the nightly looks at: it gates neither a merge nor a release. It runs when the probe changes, or by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/wsl-probe.ps1
+      - scripts/wsl-probe.sh
+      - .github/workflows/wsl-probe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsl-probe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wsl-probe:
+    name: wsl-probe (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: What this runner has of WSL 2
+        timeout-minutes: 10
+        run: |
+          $lines = @(& ./scripts/wsl-probe.ps1 -Runner)
+          $lines | Write-Host
+          "## wsl-probe on ${{ matrix.runner }}`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          $lines | ForEach-Object { "    $_" } | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY

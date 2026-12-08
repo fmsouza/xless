@@ -24,6 +24,13 @@ import Testing
         }
     }
 
+    /// scripts/wsl-probe.ps1 makes a distribution to probe with the same /etc/wsl.conf, in a here-string of its own.
+    @Test func theProbeWritesTheSameConf() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let probe = try String(contentsOf: root.appendingPathComponent("scripts/wsl-probe.ps1"), encoding: .utf8)
+        #expect(probe.contains("@'\n" + WSLDistribution.wslConf + "'@"))
+    }
+
     @Test func aRegistrationNotXlessOwnIsRefused() {
         let own = WSLDistribution.Registration(name: "xless", basePath: #"C:\Users\a\AppData\Local\xless\wsl\xless"#, version: 2, flags: 0, defaultUid: 1000)
         let local = #"C:\Users\a\AppData\Local"#
