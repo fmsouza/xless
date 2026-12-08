@@ -74,7 +74,7 @@ private func account(_ t: MockTransport) -> APISigningAccount {
     // In-App Purchase has no entitlement; everything else is reachable from some key.
     #expect(Set(CapabilityType.allCases).subtracting(mapped) == [.inAppPurchase])
     // No portal-only key is also mapped.
-    for key in Capabilities.portalNames.keys {
+    for key in Capabilities.portalOnly.map(\.key) {
         #expect(Capabilities.map(for: .ios)[key] == nil && Capabilities.map(for: .macos)[key] == nil, "\(key)")
     }
 }
@@ -150,4 +150,47 @@ private func account(_ t: MockTransport) -> APISigningAccount {
     #expect(e.fix.hasSuffix(Entitlements.finishFirst))
     let siwa = Entitlements.refusal(.missing(key: "com.apple.developer.applesignin"), platform: .macos, teamID: "T", bundleID: "a.b")
     #expect(siwa.fix == "check that Sign in with Apple is enabled with `xless bundle-ids capabilities a.b list` (enable it with `xless bundle-ids capabilities a.b enable APPLE_ID_AUTH`). Then re-run. \(Entitlements.finishFirst)")
+}
+
+// MARK: Portal-only capabilities
+
+@Test func portalOnlyCapabilitiesHaveOneKeyAndOneIDEach() {
+    let all = Capabilities.portalOnly
+    #expect(all.count == 13)
+    #expect(Set(all.map(\.key)).count == all.count && Set(all.map(\.id)).count == all.count)
+    for c in all {
+        #expect(c.id.unicodeScalars.allSatisfy { ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }, "\(c.id)")
+        #expect(Capabilities.map(for: .ios)[c.key] == nil && Capabilities.map(for: .macos)[c.key] == nil, "\(c.key)")
+    }
+    #expect(Capabilities.portalOnly(key: "com.apple.developer.kernel.increased-memory-limit")
+            == PortalOnlyCapability(key: "com.apple.developer.kernel.increased-memory-limit", name: "Increased Memory Limit", id: "INCREASED_MEMORY_LIMIT", idRecorded: true))
+    #expect(Capabilities.portalOnly(key: "com.apple.developer.weatherkit")?.idRecorded == false)
+    #expect(Capabilities.portalOnly(key: "com.example.unknown") == nil)
+}
+
+@Test func aPortalOnlyCapabilityIsNamedByItsIDInAnyCase() {
+    #expect(Capabilities.portalOnly(argument: "increased-memory-limit")?.id == "INCREASED_MEMORY_LIMIT")
+    #expect(Capabilities.portalOnly(argument: "App_Attest")?.id == "APP_ATTEST")
+    #expect(Capabilities.portalOnly(argument: "ICLOUD") == nil && Capabilities.portalOnly(argument: "com.apple.developer.kernel.increased-memory-limit") == nil)
+    #expect(Capabilities.portalOnlyList.hasPrefix("APP_ATTEST, DECLARED_AGE_RANGE, INCREASED_MEMORY_LIMIT"))
+}
+
+@Test func portalOnlyMissingListsWhatTheProfileLacks() {
+    let mem = "com.apple.developer.kernel.increased-memory-limit", attest = "com.apple.developer.devicecheck.appattest-environment"
+    let user: [String: Any] = [mem: true, attest: "production", "aps-environment": "production", "com.example.unknown": true]
+    #expect(Capabilities.portalOnlyMissing(user: user, profile: [attest: "production"]).map(\.id) == ["INCREASED_MEMORY_LIMIT"])
+    #expect(Capabilities.portalOnlyMissing(user: user, profile: [mem: true, attest: "production"]).isEmpty)
+    #expect(Capabilities.portalOnlyMissing(user: user, profile: [:]).map(\.id) == ["APP_ATTEST", "INCREASED_MEMORY_LIMIT"])
+}
+
+@Test func aPortalOnlyKeyStillMissingNamesTheCommand() {
+    let e = Entitlements.refusal(.missing(key: "com.apple.developer.kernel.increased-memory-limit"), platform: .ios, teamID: "T", bundleID: "a.b")
+    #expect(e.cause == "entitlement 'com.apple.developer.kernel.increased-memory-limit' is not granted by the provisioning profile for a.b; its capability (Increased Memory Limit) is portal-only: the App Store Connect API cannot enable it")
+    #expect(e.fix == "enable it with `xless bundle-ids capabilities a.b enable INCREASED_MEMORY_LIMIT` (Apple ID web session) or at developer.apple.com/account/resources/identifiers, then re-run; after `xless auth login --keep`, `sign` enables it by itself. \(Entitlements.finishFirst)")
+}
+
+@Test func anUnknownGatedKeyKeepsTheManualRefusal() {
+    let e = Entitlements.refusal(.missing(key: "com.example.unknown"), platform: .ios, teamID: "T", bundleID: "a.b")
+    #expect(e.cause == "entitlement 'com.example.unknown' is not granted by the provisioning profile for a.b; xless cannot enable this capability automatically")
+    #expect(e.fix == "enable the matching capability for a.b at developer.apple.com/account/resources/identifiers, then re-run. \(Entitlements.finishFirst)")
 }

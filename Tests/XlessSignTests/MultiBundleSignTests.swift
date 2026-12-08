@@ -206,9 +206,9 @@ private func extEntitlements(group: String = "group.\(appID)", keychainGroup: St
     f.asc.assignedGroups = [extID: ["group.\(appID)"]]
     // A first run creates the extension's profile (with its capabilities); App Attest is portal-only.
     do { _ = try await f.run(); Issue.record("expected throw") } catch let e as XlessError {
-        #expect(e.cause == "entitlement '\(appAttest)' is not granted by the provisioning profile for \(extID); xless cannot enable this capability automatically")
+        #expect(e.cause == "entitlement '\(appAttest)' is not granted by the provisioning profile for \(extID); its capability (App Attest) is portal-only: the App Store Connect API cannot enable it")
         #expect(e.stage == .sign)
-        #expect(e.fix == "enable the matching capability (App Attest) for \(extID) at developer.apple.com/account/resources/identifiers, then re-run. Finish every step before re-running: each run regenerates the profiles that still lack something")
+        #expect(e.fix == "enable it with `xless bundle-ids capabilities \(extID) enable APP_ATTEST` (Apple ID web session) or at developer.apple.com/account/resources/identifiers, then re-run; after `xless auth login --keep`, `sign` enables it by itself. Finish every step before re-running: each run regenerates the profiles that still lack something")
     }
     // The next run finds the capabilities enabled, so it regenerates the profile once (R13) before refusing again.
     let before = f.asc.log.count

@@ -178,9 +178,13 @@ public enum Entitlements {
                 let linked = type.linkedIdentifier.map { " \(type.displayName) also needs \($0) assigned to \(bundleID)\(assignHow(type, bundleID: bundleID))." } ?? ""
                 return XlessError(.sign, cause, fix: "check that \(type.displayName) is enabled with `\(command) list` (enable it with `\(command) enable \(type.rawValue)`).\(linked) Then re-run. \(finishFirst)")
             }
-            let name = Capabilities.portalNames[key].map { " (\($0))" } ?? ""
+            // A portal-only capability: the API has no type for it, the Apple ID web session enables it.
+            if let c = Capabilities.portalOnly(key: key) {
+                return XlessError(.sign, cause + "; its capability (\(c.name)) is portal-only: the App Store Connect API cannot enable it",
+                                  fix: "enable it with `xless bundle-ids capabilities \(bundleID) enable \(c.id)` (Apple ID web session) or at \(portal), then re-run; after `xless auth login --keep`, `sign` enables it by itself. \(finishFirst)")
+            }
             return XlessError(.sign, cause + "; xless cannot enable this capability automatically",
-                              fix: "enable the matching capability\(name) for \(bundleID) at \(portal), then re-run. \(finishFirst)")
+                              fix: "enable the matching capability for \(bundleID) at \(portal), then re-run. \(finishFirst)")
         // `SignStage` refuses missing app groups for all bundles at once (`checkAppGroups`) before merging; this is the
         // backstop for a direct `merge` caller.
         case .notAllowed(let key, let values, _) where key == appGroupsKey:

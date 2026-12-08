@@ -120,8 +120,8 @@ func refreshSteps(fresh: [String: Any]) throws -> [(Int, String)] {
     let f = try SignFixture(profileEntitlements: teamProfile(), userEntitlements: [appAttest: "production"], tail: usedProfile(old) + (try refreshSteps(fresh: teamProfile())))
     do { _ = try await f.run(); Issue.record("expected throw") }
     catch let e as XlessError {
-        #expect(e.cause == "entitlement '\(appAttest)' is not granted by the provisioning profile for a.b; xless cannot enable this capability automatically")
-        #expect(e.fix == "enable the matching capability (App Attest) for a.b at developer.apple.com/account/resources/identifiers, then re-run. \(Entitlements.finishFirst)")
+        #expect(e.cause == "entitlement '\(appAttest)' is not granted by the provisioning profile for a.b; its capability (App Attest) is portal-only: the App Store Connect API cannot enable it")
+        #expect(e.fix == "enable it with `xless bundle-ids capabilities a.b enable APP_ATTEST` (Apple ID web session) or at developer.apple.com/account/resources/identifiers, then re-run; after `xless auth login --keep`, `sign` enables it by itself. \(Entitlements.finishFirst)")
     }
     #expect(f.transport.requests.map { $0.httpMethod ?? "" }.suffix(3) == ["GET", "DELETE", "POST"])
     #expect(f.leftApps.isEmpty)
@@ -142,7 +142,7 @@ func refreshSteps(fresh: [String: Any]) throws -> [(Int, String)] {
     do { _ = try await f.run(); Issue.record("expected throw") }
     catch let e as XlessError {
         #expect(e.cause.contains("'\(key)' is not granted by the provisioning profile"))
-        #expect(e.fix.contains("enable the matching capability"))
+        #expect(e.fix.contains("`xless bundle-ids capabilities a.b enable INCREASED_MEMORY_LIMIT`"))
     }
     let reqs = f.transport.requests.map { "\($0.httpMethod ?? "") \($0.url!.path)" }
     #expect(!reqs.contains("POST /v1/bundleIdCapabilities"))
