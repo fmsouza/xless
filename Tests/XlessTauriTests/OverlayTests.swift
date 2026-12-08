@@ -68,6 +68,19 @@ testflight: { groups: [Internal] }
     #expect(FileManager.default.fileExists(atPath: loc.overlay.privacyManifest ?? ""))
 }
 
+/// The 26.2 overlay (scripts/test-tauri-linux.sh, XLESS_TAURI_OVERLAY) is the example overlay pinned to Xcode 26.2, nothing else.
+@Test func parsesTheShipped26_2Overlay() throws {
+    var dir = URL(fileURLWithPath: #filePath)
+    for _ in 0..<3 { dir.deleteLastPathComponent() }
+    let sample = dir.appendingPathComponent("samples/HelloTauri")
+    let example = try TauriOverlay.parse(yaml: String(contentsOf: sample.appendingPathComponent("xless.overlay.example.yml"), encoding: .utf8), name: "xless.overlay.example")
+    var pinned = try TauriOverlay.parse(yaml: String(contentsOf: sample.appendingPathComponent("xless.overlay-26.2.yml"), encoding: .utf8), name: "xless.overlay-26.2")
+    #expect(example.xcode == nil)
+    #expect(pinned.xcode == "26.2")
+    pinned.xcode = nil; pinned.name = example.name
+    #expect(pinned == example)
+}
+
 /// `privacyManifest:` resolves like `source:` (overlay directory, `~`), so it can live outside the app repository.
 @Test func locationResolvesPrivacyManifest() throws {
     let env = ["HOME": "/home/u"]

@@ -132,7 +132,9 @@ Run on the `assets` or `finalize` stage output (`xless build`, `xless assets`, `
 it reports no `lib:`, `rpath:`, `exe:` or `framework:` line: the executable's 38 linked libraries, platform, minos and
 rpath match. `make test-tauri-linux` runs this compare on the `finalize` output and ignores exactly the keys in
 `samples/HelloTauri/reference/allowed-gaps.txt`, which is the machine-readable form of this list (the `plist:DT*` keys are
-not in it, because they match after `finalize`). These differences remain, each listed with its compare key:
+not in it, because they match after `finalize`). The reference is Xcode 27.0's: a build with another pin is compared with
+that Xcode's reference through `XLESS_TAURI_REFERENCE` ([tauri.md](../tauri.md#linux-parity-test)); no 26.2 reference
+has been recorded yet (#21). These differences remain, each listed with its compare key:
 
 - `plist:DTPlatformName`, `plist:DTPlatformVersion`, `plist:DTSDKName` (`assets` output only): the `finalize` stage
   stamps these, as for every xless build (InfoPlistStamper). After `finalize` they match the reference.
@@ -180,7 +182,9 @@ not in it, because they match after `finalize`). These differences remain, each 
 Mac reference (`tauri build --target universal-apple-darwin --no-sign`, see docs/research/tauri-ios-contract.md,
 "macOS (desktop)"). It reports no `lib:`, `rpath:`, `exe:` or `framework:` line: both slices (`x86_64`, `arm64`) have
 the reference's 14 linked libraries (no CFNetwork, thanks to the linker wrapper's `-Wl,-framework,Foundation`),
-platform macOS, minos 11.0 and no rpath. The files and the Info.plist values tauri-bundler writes match.
+platform macOS, minos 11.0 and no rpath. The files and the Info.plist values tauri-bundler writes match. The reference
+is Xcode 27.0's: a build with another pin is compared with that Xcode's reference (its `macos/`) through
+`XLESS_TAURI_REFERENCE` ([tauri.md](../tauri.md#linux-parity-test)); no 26.2 reference has been recorded yet (#21).
 `samples/HelloTauri/reference/macos/allowed-gaps.txt` is the machine-readable form of this list:
 
 - `plist:DTPlatformName`, `plist:DTPlatformVersion`, `plist:DTSDKName`, `plist:CFBundleSupportedPlatforms`: `finalize`
