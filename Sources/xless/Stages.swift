@@ -147,7 +147,8 @@ enum StageRunner {
             let manifest = ctx.reactNativeBuild.map { EntitlementsManifest(file: $0.entitlementsFile, rewrites: $0.overlay.entitlements) }
             return try await SignStage.run(input: input, outputDir: ctx.paths.signed, platform: ctx.platform, config: ctx.config,
                                            project: ctx.project, secrets: ctx.secrets, client: client, manifest: manifest,
-                                           updatesOff: ProvisioningUpdatesOption.reason(flag: noUpdates, config: ctx.config.provisioningUpdates))
+                                           updatesOff: ProvisioningUpdatesOption.reason(flag: noUpdates, config: ctx.config.provisioningUpdates),
+                                           portal: KeptPortalCapabilities(team: ctx.config.teamID))
         }
     }
 

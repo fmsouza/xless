@@ -4,8 +4,10 @@ import Foundation
 import FoundationNetworking
 #endif
 import Testing
+import XlessAppleID
 import XlessASC
 import XlessCore
+import XlessSign
 @testable import xless
 
 private func bundle(_ id: String, _ identifier: String, name: String = "Example", platform: String = "UNIVERSAL") -> String {
@@ -73,6 +75,67 @@ private func calls(_ t: FakeTransport) -> [String] { t.requests.map { "\($0.http
     _ = try BundleIDsCreateCommand.parse(["*", "--name", "Wildcard"])
     _ = try BundleIDsCapabilitiesCommand.parse(["B1", "LIST", "--json"])
     _ = try BundleIDsCapabilitiesCommand.parse(["com.example.app", "disable", "ICLOUD", "--yes"])
+
+    // Portal-only capabilities: named by their portal ID, enabled through the Apple ID web session.
+    let portal = try BundleIDsCapabilitiesCommand.parse(["com.example.app", "enable", "increased-memory-limit"]).parsed()
+    #expect(portal.action == .enable && portal.capability == nil && portal.portal?.id == "INCREASED_MEMORY_LIMIT")
+    #expect(try BundleIDsCapabilitiesCommand.parse(["com.example.app", "enable", "ICLOUD"]).parsed().portal == nil)
+    #expect(refused(["com.example.app", "enable", "TELEPATHY"]).contains("; through the Apple ID web session: APP_ATTEST, "))
+    #expect(refused(["com.example.app", "enable", "INCREASED_MEMORY_LIMIT", "--setting", "A=B"]).contains("INCREASED_MEMORY_LIMIT takes no setting"))
+    #expect(refused(["com.example.app", "disable", "APP_ATTEST"]).contains("APP_ATTEST (App Attest) is portal-only: xless only enables it; disable it at https://developer.apple.com/account/resources/identifiers/list"))
+}
+
+@Test func portalCapabilitiesSayInTheirHelpThatTheyUseTheWebSession() {
+    let help = BundleIDsCapabilitiesCommand.configuration.discussion
+    #expect(help.contains(AppleWebHelp.note) && help.contains("INCREASED_MEMORY_LIMIT"))
+    #expect(AppleWebHelp.commands.contains("bundle-ids capabilities"))
+    #expect(BundleIDsCommand.configuration.discussion.contains("xless bundle-ids capabilities com.example.app enable INCREASED_MEMORY_LIMIT"))
+}
+
+/// A developer portal that enables what it is asked to, as `change` says.
+private final class FakePortalCapabilities: PortalCapabilityPortal, @unchecked Sendable {
+    var change: (PortalCapabilityName) throws -> PortalCapabilityChange
+    var enabled: [(bundle: String, capability: PortalCapabilityName)] = []
+    var resolved: [String] = []
+    init(_ change: @escaping (PortalCapabilityName) throws -> PortalCapabilityChange) { self.change = change }
+    func bundle(_ argument: String) async throws -> PortalBundleID {
+        resolved.append(argument)
+        return PortalBundleID(id: "B1", identifier: argument, name: "Example", platform: "IOS")
+    }
+    func enable(_ c: PortalCapabilityName, on bundle: PortalBundleID) async throws -> PortalCapabilityChange {
+        enabled.append((bundle.identifier, c))
+        return try change(c)
+    }
+}
+
+@Test func enablingAPortalCapabilityReportsWhatWasSent() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let profilesNote = "note: provisioning profiles made before this do not carry it until they are regenerated (the sign stage regenerates its own)"
+    let catalogNote = "note: the developer portal's list of capabilities could not be read; xless sent the ID it knows, INCREASED_MEMORY_LIMIT"
+
+    let fake = FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: true, catalogued: true) }
+    let said = Said()
+    let out = try await PortalCapabilityCLI(portal: fake, say: { said.lines.append($0) }).enable(memory, on: "com.example.app")
+    #expect(out == "enabled INCREASED_MEMORY_LIMIT (Increased Memory Limit) on com.example.app through the Apple ID web session\n")
+    #expect(said.lines == [profilesNote])
+    #expect(fake.enabled.map(\.capability) == [PortalCapabilityName(id: "INCREASED_MEMORY_LIMIT", name: "Increased Memory Limit",
+                                                                      entitlement: "com.apple.developer.kernel.increased-memory-limit", idRecorded: true)])
+
+    let already = Said()
+    let unchanged = try await PortalCapabilityCLI(portal: FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: false, catalogued: false) },
+                                                  say: { already.lines.append($0) }).enable(memory, on: "com.example.app")
+    #expect(unchanged == "INCREASED_MEMORY_LIMIT is already enabled on com.example.app; nothing was sent\n")
+    #expect(already.lines.isEmpty)
+
+    let guessed = Said()
+    _ = try await PortalCapabilityCLI(portal: FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: true, catalogued: false) },
+                                      say: { guessed.lines.append($0) }).enable(memory, on: "com.example.app")
+    #expect(guessed.lines == [catalogNote, profilesNote])
+
+    let json = try await PortalCapabilityCLI(portal: FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: true, catalogued: true) },
+                                             json: true, say: { _ in }).enable(memory, on: "com.example.app")
+    let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
+    #expect(object == ["bundleId": "com.example.app", "capability": "INCREASED_MEMORY_LIMIT", "name": "Increased Memory Limit", "changed": true] as NSDictionary)
 }
 
 @Test func listPrintsATableOrAppleShape() async throws {
@@ -231,4 +294,49 @@ private func calls(_ t: FakeTransport) -> [String] { t.requests.map { "\($0.http
     let yes = FakeTransport([(200, #"{"data":\#(merchant("M1", "merchant.com.example.store"))}"#), (204, "")])
     #expect(try await merchants(yes, json: true).delete("M1", yes: true).contains(#""deleted""#))
     #expect(calls(yes) == ["GET /v1/merchantIds/M1", "DELETE /v1/merchantIds/M1"])
+}
+
+// MARK: `sign`'s kept-session adapter (#241)
+
+private final class Ends: @unchecked Sendable { var count = 0 }
+
+private func kept(_ portal: FakePortalCapabilities, ends: Ends) -> KeptPortalCapabilities {
+    KeptPortalCapabilities(team: "ABCDE12345", open: { _ in (portal: portal, end: { ends.count += 1 }) })
+}
+
+@Test func keptPortalCapabilitiesWithoutASessionSendNothing() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let none = KeptPortalCapabilities(team: "ABCDE12345", open: { _ in nil })
+    #expect(try await none.enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]) == .noSession("no Apple ID session is kept"))
+}
+
+@Test func aBrokenKeptSessionIsNoSession() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let broken = KeptPortalCapabilities(team: "ABCDE12345", open: { _ in throw XlessError(.sign, "the kept Apple ID session has expired", fix: "x") })
+    #expect(try await broken.enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]) == .noSession("the kept Apple ID session has expired"))
+}
+
+@Test func keptPortalCapabilitiesEnableEachAndReportWhatChanged() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let attest = try #require(Capabilities.portalOnly(argument: "APP_ATTEST"))
+    let fake = FakePortalCapabilities { PortalCapabilityChange(id: $0.id, changed: $0.id == "INCREASED_MEMORY_LIMIT", catalogued: true) }
+    let ends = Ends()
+    let result = try await kept(fake, ends: ends).enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory, attest])])
+    #expect(result == .enabled([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]))
+    #expect(fake.enabled.map(\.capability.id) == ["INCREASED_MEMORY_LIMIT", "APP_ATTEST"])
+    #expect(fake.resolved == ["a.b"])
+    #expect(ends.count == 1)
+}
+
+@Test func aPortalRefusalNamesTheCapabilityAndTheBundle() async throws {
+    let memory = try #require(Capabilities.portalOnly(argument: "INCREASED_MEMORY_LIMIT"))
+    let fake = FakePortalCapabilities { _ in throw XlessError(.account, "HTTP 409 to PATCH /services-account/v1/bundleIds/B1", fix: "f") }
+    let ends = Ends()
+    do { _ = try await kept(fake, ends: ends).enable([PortalCapabilityNeed(bundleID: "a.b", capabilities: [memory])]); Issue.record("expected throw") }
+    catch let e as XlessError {
+        #expect(e.stage == .sign)
+        #expect(e.cause.hasPrefix("enabling INCREASED_MEMORY_LIMIT (Increased Memory Limit) on a.b through the kept Apple ID web session failed: HTTP 409"), "\(e.cause)")
+        #expect(e.fix.hasPrefix("f; or enable it for a.b at"), "\(e.fix)")
+    }
+    #expect(ends.count == 1)
 }

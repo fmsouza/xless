@@ -1120,3 +1120,16 @@ private func firstApp(_ desk: Desk) throws -> Setup { Setup(vault: desk.vault) }
     #expect(try await desk.asked { try await desk.storePush() } == signedIn)
     #expect(desk.agents.names.isEmpty, "nothing is held that nobody asked for: \(desk.agents.names)")
 }
+
+@Test func aPortalOnlyEntitlementsNoteNamesTheCommandThatEnablesIt() async throws {
+    let v = try TestVault()
+    defer { v.cleanup() }
+    var s = Setup(vault: v)
+    var withMemory = entitlements
+    withMemory["com.apple.developer.kernel.increased-memory-limit"] = true
+    withMemory["com.example.unknown"] = true
+    s.inputs.targets[0].entitlements = withMemory
+    let plan = try await s.plan()
+    #expect(plan.notes.contains("\(bundle): the App Store Connect API has no capability for the entitlement com.apple.developer.kernel.increased-memory-limit (Increased Memory Limit): enable it with `xless bundle-ids capabilities \(bundle) enable INCREASED_MEMORY_LIMIT` (Apple ID web session) or at https://developer.apple.com/account/resources/identifiers/list (the sign stage checks the profile carries it)"), "\(plan.notes)")
+    #expect(plan.notes.contains("\(bundle): the App Store Connect API has no capability for the entitlement com.example.unknown: enable it at https://developer.apple.com/account/resources/identifiers/list (the sign stage checks the profile carries it)"), "\(plan.notes)")
+}

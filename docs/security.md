@@ -1142,7 +1142,7 @@ Every request is HTTPS. xless sends no telemetry.
 | Apple's notary service, through rcodesign | The app or disk image to notarize | API key (a JWT rcodesign makes from the key file) | macOS `package` |
 | `idmsa.apple.com` | The Apple ID sign-in: SRP-6a (the password itself is never sent, only proofs derived from it), the two-factor code | the Apple ID | `xless auth login` and every web-session command, `xless xcode download` |
 | `appstoreconnect.apple.com` (`/olympus/v1`, `/iris/v1`) | App Store Connect's own web interface: session and team, app record creation, API keys, App Privacy, agreements check | Apple ID session cookies | the [web-session commands](#the-apple-id-web-session) |
-| `developer.apple.com` (`/services-account/…`) | The developer portal's web interface: teams, app groups, iCloud containers, assigning them to bundle IDs, auth keys; the Xcode download list | Apple ID session cookies | the [web-session commands](#the-apple-id-web-session), `xless xcode download` |
+| `developer.apple.com` (`/services-account/…`) | The developer portal's web interface: teams, app groups, iCloud containers, assigning them to bundle IDs, enabling portal-only capabilities, auth keys; the Xcode download list | Apple ID session cookies | the [web-session commands](#the-apple-id-web-session), `xless xcode download` |
 | `developerservices2.apple.com`, `download.developer.apple.com` | The `.xip` download | Apple ID session cookies | `xless xcode download` only ([xcode-download.md](xcode-download.md)) |
 | `download.swift.org`, `github.com` | Downloads of pinned tools, checked by SHA-256 | none | `xless setup`, the installer; on a Mac the first command that signs (rcodesign) ([native-install.md](native-install.md)) |
 | `github.com` (the release base, `XLESS_RELEASE_BASE`) | A GET of the latest release's `SHA256SUMS` (`User-Agent: xless`, nothing about you or the machine), at most once a day in a terminal; and the release's files for `xless upgrade`, checked by SHA-256 (and with `gh attestation verify` where `gh` is signed in) | none | the [newer-release notice](install.md#a-newer-release), `xless upgrade` |
@@ -1158,7 +1158,8 @@ origin, and nothing goes from HTTPS to plain HTTP.
 ## The Apple ID web session
 
 Some of what an account needs has no documented API: creating App Store Connect API keys, the app record, App Privacy
-answers, app groups and iCloud containers, and auth keys (APNs, Sign in with Apple, DeviceCheck, MusicKit). For those,
+answers, app groups and iCloud containers, portal-only capabilities (Increased Memory Limit, App Attest, …), and auth
+keys (APNs, Sign in with Apple, DeviceCheck, MusicKit). For those,
 xless uses your Apple ID and the web interfaces Apple's own pages call, as fastlane, the open-source App Store Connect
 CLI and RevenueCat's CLI do ([research/asc-account-coverage.md](research/asc-account-coverage.md) lists every endpoint
 and where it comes from). They are undocumented: Apple can change them without notice, and xless's errors then name
@@ -1172,6 +1173,7 @@ the interface and the page to use in a browser meanwhile.
 | `xless store privacy pull`, `push`; the privacy part of `xless store push` | the API has no App Privacy |
 | `xless app-groups …`, `xless icloud-containers …` | the API can neither create them nor assign them to a bundle ID |
 | `xless keys …` | the API has no auth keys |
+| `xless bundle-ids capabilities … enable <portal-only>`; `sign` (a kept session only, never a sign-in) | the API has no type for portal-only capabilities |
 | `xless provision apply` (and `plan`, with a kept session only) | for the app groups, containers, APNs key, app record and App Privacy it plans |
 | `xless release submit` (a kept session only, never a sign-in) | to check that the App Privacy answers are published |
 | `xless xcode download` | Apple's developer downloads ([xcode-download.md](xcode-download.md)) |

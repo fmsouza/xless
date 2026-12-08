@@ -73,6 +73,8 @@ Where each one is answered:
 - [x] an APNs key created (`v2/create`), downloaded once, stored, revoked — **step 4** / **--cleanup**
 - [ ] the download's error envelope; Apple's wording at the APNs limit (2 keys) — **watch in step 4**; **by hand**
 - [ ] Sign in with Apple (`identifiers.bundle`) and MusicKit (`identifiers.music`) create shapes — **not in #105**
+- [ ] `v1/capabilities?filter[bundleId]` shape and the 13 portal-only IDs — **live-check** (#241)
+- [ ] the PATCH enabling `INCREASED_MEMORY_LIMIT` on a test iOS bundle ID, then a profile carrying `com.apple.developer.kernel.increased-memory-limit` — **by hand**: `xless bundle-ids capabilities <bundle-id> enable INCREASED_MEMORY_LIMIT` (#241)
 
 ## The app record, listing, media, pricing, privacy (#92 to #97, #144)
 

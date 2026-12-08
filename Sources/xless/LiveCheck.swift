@@ -5,6 +5,7 @@ import FoundationNetworking
 import XlessAppleID
 import XlessASC
 import XlessCore
+import XlessSign
 import XlessStore
 
 // `xless live-check` (hidden; scripts/acceptance-m7.sh step 0): a read-only contract check against a real account. It
@@ -29,6 +30,24 @@ struct LiveAnswer: Sendable {
     var detail: String
 
     static func count(_ n: Int, _ noun: String) -> LiveAnswer { LiveAnswer(detail: "\(n) \(noun)\(n == 1 ? "" : "s")") }
+
+    /// The developer portal's capability catalog against xless's portal-only table (#241): how many it finds, the ones
+    /// whose ID differs from the table's (the catalog's is what `enable` sends), the ones it does not offer. A warning
+    /// when the list is empty, has more pages, or an ID differs.
+    static func portalCatalog(_ entries: [PortalCatalogEntry], complete: Bool) -> LiveAnswer {
+        let table = Capabilities.portalOnly
+        var found = 0, differ: [String] = [], missing: [String] = []
+        for c in table {
+            guard let id = PortalCapabilities.match(c.portalName, in: entries) else { missing.append(c.id); continue }
+            found += 1
+            if id != c.id { differ.append("\(c.id) → \(id)") }
+        }
+        var detail = "\(entries.count) capabilities; \(found) of \(table.count) portal-only found"
+        if !differ.isEmpty { detail += "; IDs differ: \(differ.joined(separator: ", "))" }
+        if !missing.isEmpty { detail += "; not found: \(missing.joined(separator: ", "))" }
+        if !complete { detail += "; more than one page" }
+        return LiveAnswer(status: entries.isEmpty || !complete || !differ.isEmpty ? .warn : .ok, detail: detail)
+    }
 
     /// `items` counted, with the attribute names xless reads that no item carried (a typo in xless, or Apple renamed
     /// it; or the field is simply unset on this account: read it).
@@ -274,6 +293,10 @@ struct LiveCheck {
                     let state = try await PortalBundleIDs(portal: s.portal).linked(kind, of: portalBundle)
                     return LiveAnswer(detail: state.present ? "\(state.enabled ? "enabled" : "disabled"), \(state.ids.count) linked" : "capability absent")
                 }
+            }
+            await run.check("web", "v1/capabilities?filter[bundleId] (portal-only capability IDs)") {
+                let catalog = try await PortalCapabilities(portal: s.portal).catalog(for: portalBundle)
+                return .portalCatalog(catalog.entries, complete: catalog.complete)
             }
         }
         let privacy = ASCWebPrivacy(asc: s.asc)

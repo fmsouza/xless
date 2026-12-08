@@ -260,7 +260,11 @@ struct ProvisionPlanner {
         for id in inputs.bundleIDs {
             let (requests, unmapped) = self.requests(for: id)
             for key in unmapped {
-                plan.notes.append("\(id): the App Store Connect API has no capability for the entitlement \(key): enable it at https://developer.apple.com/account/resources/identifiers/list (the sign stage checks the profile carries it)")
+                if let c = Capabilities.portalOnly(key: key) {
+                    plan.notes.append("\(id): the App Store Connect API has no capability for the entitlement \(key) (\(c.name)): enable it with `xless bundle-ids capabilities \(id) enable \(c.id)` (Apple ID web session) or at https://developer.apple.com/account/resources/identifiers/list (the sign stage checks the profile carries it)")
+                } else {
+                    plan.notes.append("\(id): the App Store Connect API has no capability for the entitlement \(key): enable it at https://developer.apple.com/account/resources/identifiers/list (the sign stage checks the profile carries it)")
+                }
             }
             var existing: [SigningCapability] = []
             if let resource = plan.known.bundles[id] { existing = try await account.capabilities(of: resource) }
