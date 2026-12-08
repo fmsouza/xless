@@ -44,7 +44,7 @@ public struct WindowsReach: Equatable, Sendable {
 
     /// WSL's first process has a socket also where interop is off (it answers no request then), and every session has one where it is
     /// on. Not looked at: binfmt_misc, which all distributions share, and $WSL_INTEROP, which is a word. nil: it cannot be told.
-    private static func interop(_ root: String) -> Bool? {
+    static func interop(_ root: String) -> Bool? {
         let directory = "\(root)\(sockets)", names: [String]
         do { names = try FileManager.default.contentsOfDirectory(atPath: directory) } catch {
             return (error as? CocoaError)?.code == .fileReadNoSuchFile ? false : nil // not in this mount namespace: a container
@@ -62,14 +62,22 @@ public struct WindowsReach: Equatable, Sendable {
     /// `[interop] enabled` is false wherever it is said, in lines that WSL reads so for certain.
     private static func isOff(in text: String) -> Bool { WSLConf(text).isFalse("interop", "enabled") }
 
+    /// The file systems that Windows' files are mounted as (its drives, and what WSL shares of its own).
+    static let windowsTypes: Set<String> = ["9p", "virtiofs", "drvfs"]
+
     /// Of /proc/self/mountinfo: a 9p or virtiofs that may be written is Windows' (WSL's own ones are read-only).
     static func drives(_ mounts: String) -> [String] {
-        mounts.split(separator: "\n").compactMap { line -> String? in
+        self.mounts(mounts).filter { windowsTypes.contains($0.type) && $0.writable }.map(\.point)
+    }
+
+    /// Every line of /proc/self/mountinfo that can be read: where it is mounted, as what, and whether it may be written.
+    static func mounts(_ text: String) -> [(point: String, type: String, writable: Bool)] {
+        text.split(separator: "\n").compactMap { line -> (point: String, type: String, writable: Bool)? in
             let words = line.split(separator: " ").map(String.init)
-            guard let dash = words.firstIndex(of: "-"), words.count > 5, words.count > dash + 3, dash > 5 else { return nil }
+            // (the separator comes after six fields at least: a mount point that is a lone `-` is not it)
+            guard let dash = words.indices.dropFirst(6).first(where: { words[$0] == "-" }), words.count > dash + 3 else { return nil }
             func writable(_ options: String) -> Bool { options.split(separator: ",").first == "rw" }
-            guard ["9p", "virtiofs", "drvfs"].contains(words[dash + 1]), writable(words[5]), writable(words[dash + 3]) else { return nil }
-            return unescaped(words[4])
+            return (unescaped(words[4]), words[dash + 1], writable(words[5]) && writable(words[dash + 3]))
         }
     }
 
