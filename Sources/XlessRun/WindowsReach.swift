@@ -1,4 +1,5 @@
 import Foundation
+import XlessCore
 
 /// What of Windows a native build in WSL can get at without a socket of Windows' own (which the filter refuses): told by looking, with
 /// no Windows program started.
@@ -59,18 +60,7 @@ public struct WindowsReach: Equatable, Sendable {
     }
 
     /// `[interop] enabled` is false wherever it is said, in lines that WSL reads so for certain.
-    private static func isOff(in text: String) -> Bool {
-        var section = "", said: [Bool] = []
-        for line in text.utf8.split(whereSeparator: { [UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains($0) }) {
-            func trimmed(_ text: some StringProtocol) -> String { text.trimmingCharacters(in: CharacterSet(charactersIn: " \t")) }
-            let line = trimmed(String(decoding: line.prefix { $0 != UInt8(ascii: "#") }, as: UTF8.self)).lowercased()
-            if line.hasSuffix("\\") { return false } // it goes on in the next one
-            if line.hasPrefix("[") { section = line; continue }
-            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(trimmed)
-            if section == "[interop]", parts.count == 2, parts[0] == "enabled" { said.append(["false", "0", "\"false\"", "\"0\""].contains(parts[1])) }
-        }
-        return !said.isEmpty && !said.contains(false)
-    }
+    private static func isOff(in text: String) -> Bool { WSLConf(text).isFalse("interop", "enabled") }
 
     /// Of /proc/self/mountinfo: a 9p or virtiofs that may be written is Windows' (WSL's own ones are read-only).
     static func drives(_ mounts: String) -> [String] {
