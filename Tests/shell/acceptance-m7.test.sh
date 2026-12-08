@@ -119,8 +119,15 @@ exec /bin/sleep "$@"
 STUB
 chmod 755 "$t/bin/xless" "$t/bin/docker" "$t/bin/coredumpctl" "$t/bin/keyctl" "$t/bin/sleep"
 
-record_template() {   # the committed record's shape: an introduction, then the markers
-  printf '# Milestone 7 acceptance\n\nHow to run it.\n\n<!-- acceptance-m7:record:begin -->\nnot run yet\n<!-- acceptance-m7:record:end -->\n\nAfter the record.\n' > "$1"
+record_template() {   # the committed record's shape: an introduction, the kit's markers, then the real app's
+  printf '# Milestone 7 acceptance\n\nHow to run it.\n\n<!-- acceptance-m7:record:begin -->\nnot run yet\n<!-- acceptance-m7:record:end -->\n\nAfter the record.\n\n<!-- acceptance-m7:real-app:begin -->\nno real app yet\n<!-- acceptance-m7:real-app:end -->\n' > "$1"
+}
+real_app_fixture() {   # NAME: a real app's project in scenario NAME's home: ~/realproj (xless.yml) and ~/realproj/appstore
+  local p="$t/$1/home/realproj" l
+  mkdir -p "$p/appstore/en-US" "$p/appstore/pt-BR" "$t/$1/stub"
+  printf 'bundleID: "com.realapp.secret"   # the real app\nversion: "2.3"\nplatform: IOS\n' > "$p/appstore/app.yml"
+  for l in en-US pt-BR; do echo 'Real App Name' > "$p/appstore/$l/name.txt"; done
+  printf 'bundleID: com.realapp.secret\nteamID: ZZZZZ99999\nversion: "2.3"\nplatforms:\n  ios: { minimumOS: "17.0", product: RealAppProduct }\n' > "$p/xless.yml"
 }
 
 kit() {   # NAME ARGS…: runs the kit in scenario NAME (its own state, stub account and record); exit code → $code
@@ -128,12 +135,15 @@ kit() {   # NAME ARGS…: runs the kit in scenario NAME (its own state, stub acc
   mkdir -p "$t/$name/stub" "$t/$name/home"
   [[ -f "$t/$name/record.md" ]] || record_template "$t/$name/record.md"
   code=0
+  # MINIMAL=1 (the real-app mode): the team only, and the default state directory under the scenario's home
+  local cfg=(XDG_STATE_HOME="$t/$name/home/.local/state")
+  [[ "${MINIMAL:-0}" == 1 ]] || cfg=(XLESS_M7_DIR="$t/$name/state" XLESS_M7_TESTER=tess@example.com XLESS_M7_BUNDLE_ID=dev.xless.m7.test
+    XLESS_M7_CONTACT_FIRST=Rita XLESS_M7_CONTACT_LAST=Reviewer XLESS_M7_CONTACT_PHONE="+55 11 5555 0100" XLESS_M7_CONTACT_EMAIL=rev@example.com)
   env -i PATH="$t/bin:/usr/bin:/bin" HOME="$t/$name/home" XDG_DATA_HOME="$t/$name/home/.local/share" \
     XDG_CONFIG_HOME="$t/$name/home/.config" STUB_DIR="$t/$name/stub" REAL_XLESS="$real" \
-    XLESS_M7_DIR="$t/$name/state" XLESS_M7_RECORD="$t/$name/record.md" XLESS_M7_HUMAN=auto \
-    XLESS_M7_TEAM=ZZZZZ99999 XLESS_M7_TESTER=tess@example.com XLESS_M7_BUNDLE_ID=dev.xless.m7.test \
-    XLESS_M7_CONTACT_FIRST=Rita XLESS_M7_CONTACT_LAST=Reviewer XLESS_M7_CONTACT_PHONE="+55 11 5555 0100" \
-    XLESS_M7_CONTACT_EMAIL=rev@example.com \
+    XLESS_M7_RECORD="$t/$name/record.md" XLESS_M7_HUMAN=auto XLESS_M7_TEAM=ZZZZZ99999 "${cfg[@]}" \
+    ${XLESS_M7_APP_VERSION:+XLESS_M7_APP_VERSION=$XLESS_M7_APP_VERSION} XLESS_M7_PUBLISH_POLL=0 \
+    STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_KEYRING="${STUB_KEYRING:-}" \
     STUB_LOGIN_FAIL="${STUB_LOGIN_FAIL:-0}" STUB_SAVED_SESSION="${STUB_SAVED_SESSION:-0}" STUB_LEAK_ENV="${STUB_LEAK_ENV:-0}" STUB_LEAK_TRACE="${STUB_LEAK_TRACE:-0}" STUB_LIVE_FAIL="${STUB_LIVE_FAIL:-0}" \
     STUB_NO_REDACT="${STUB_NO_REDACT:-0}" STUB_LEAK_DOCKER="${STUB_LEAK_DOCKER:-0}" STUB_SIGNING_KEY="${STUB_SIGNING_KEY:-}" STUB_RUN_FAIL_ONCE="${STUB_RUN_FAIL_ONCE:-0}" STUB_ODD_VOLUME_ONCE="${STUB_ODD_VOLUME_ONCE:-0}" \
     ${DEVICE:+XLESS_M7_DEVICE_UDID=$DEVICE} ${DOCKER_CONTEXT:+DOCKER_CONTEXT=$DOCKER_CONTEXT} \
@@ -155,6 +165,7 @@ DEVICE=00008110-001A2B3C4D5E6F70 kit main
 r="$t/main/record.md"
 { grep -q '^How to run it.$' "$r" && grep -q '^After the record.$' "$r"; } || fail "the text around the markers changed"
 ! grep -q 'not run yet' "$r" || fail "the old record is still there"
+grep -q '^no real app yet$' "$r" || fail "the kit's run touched the real app's record"
 for i in 0 1 2 3 4 5 8; do grep -q "^| $i | .* | \*\*PASS\*\*" "$r" || fail "step $i is not PASS: $(grep "^| $i |" "$r")"; done
 grep -q '^| 6 | .* | \*\*PENDING\*\* — in App Review' "$r" || fail "step 6 is not pending: $(grep '^| 6 |' "$r")"
 grep -q '^\$ xless provision apply --project ' "$r" || fail "the commands are not recorded"
@@ -322,5 +333,27 @@ os.write(fd, b"yes\n") # (one that is answered is heard)
 until(rb'"Sure\?" [^\n]*yes')
 sys.exit(b'"Submit it?" \xe2\x80\x94 no.' not in seen)
 PY
+
+# 9. --real-app: a real app's release, submitted by the maintainer with --release manual, through steps 0, 6, 7 and 9;
+#    its own state and record, nothing submitted, created or removed, the app's identity hidden.
+real_app_fixture realsetup
+ra="$t/realsetup/home/realproj/appstore"
+MINIMAL=1 kit realsetup --real-app; [[ $code == 2 ]] || fail "--real-app without a directory: exit $code"
+mkdir -p "$t/realsetup/empty"; MINIMAL=1 kit realsetup --real-app "$t/realsetup/empty"
+[[ $code == 2 ]] && grep -q 'no app.yml with a bundleID' "$t/realsetup/err" || fail "a directory without app.yml: exit $code: $(cat "$t/realsetup/err")"
+MINIMAL=1 kit realsetup --real-app "$ra" --cleanup
+[[ $code == 2 ]] && grep -q 'makes nothing to clean up' "$t/realsetup/err" || fail "--cleanup with --real-app: exit $code"
+MINIMAL=1 kit realsetup --run "$t/realsetup/home/realproj"
+[[ $code == 2 ]] && grep -q -- '--run goes with --real-app' "$t/realsetup/err" || fail "--run without --real-app: exit $code"
+MINIMAL=1 kit realsetup --real-app "$ra" --run "$t/realsetup/home/realproj" --dry-run
+[[ $code == 0 ]] || fail "--real-app --dry-run: exit $code: $(cat "$t/realsetup/err")"
+for w in 'xless release status' 'xless release publish' '--to package' 'xless secrets lock' 'xless auth logout'; do
+  grep -qF -- "$w" "$t/realsetup/out" || fail "--real-app --dry-run does not list '$w'"; done
+! grep -q 'release submit\|provision' "$t/realsetup/out" || fail "--real-app --dry-run lists a write it never does"
+[[ ! -s "$t/realsetup/stub/log" ]] || fail "--dry-run ran xless: $(cat "$t/realsetup/stub/log")"
+MINIMAL=1 kit realsetup --real-app "$ra" --status
+[[ $code == 0 ]] && [[ "$(grep -c '^ *[0-9]\. ' "$t/realsetup/out")" == 4 ]] && grep -q '^ 6\. ' "$t/realsetup/out" && ! grep -q '^ 5\. ' "$t/realsetup/out" \
+  || fail "--real-app --status shows other steps than 0, 6, 7, 9: $(cat "$t/realsetup/out")"
+[[ ! -e "$t/realsetup/home/.local/state" ]] || fail "--dry-run, --status or a refused setup made a state: $(find "$t/realsetup/home/.local/state")"
 
 echo "acceptance-m7: ok"

@@ -9,6 +9,13 @@
 #        scripts/acceptance-m7.sh --cleanup       remove what the run created: testers, devices, profiles, certificates,
 #                                                 auth keys and the API key (the app record cannot be deleted)
 #        scripts/acceptance-m7.sh --wait          like the default, but step 6 polls App Review instead of stopping
+#        scripts/acceptance-m7.sh --real-app <app>/appstore [--run <app> | --run <overlay.yml>]
+#                                                 #181: a real app's version, submitted by you with `xless release submit
+#                                                 --release manual`, through steps 0, 6, 7 and 9 only: App Review, then
+#                                                 xless release publish; the security checks (with --run, around a build
+#                                                 of the app that is signed and packaged, never uploaded); the question.
+#                                                 It submits, creates and removes nothing. Its own state and record part.
+#                                                 --contract, --status, --dry-run and --wait go with it; --cleanup does not.
 #
 # Resumable: a step that finished is skipped when the script runs again; a step that failed or stopped runs again from
 # its start. App Review takes days: step 6 stops with exit code 75 while the version is in review; run the script again
@@ -18,6 +25,8 @@
 #
 # Environment (read once and kept in the state file; the state wins afterwards):
 #   XLESS_M7_TEAM            the Apple team ID (10 characters)                                       required
+#                            (--real-app needs only this one, and XLESS_M7_APP_VERSION when app.yml already names the
+#                            next version: XLESS_M7_APP_VERSION is the version in App Review)
 #   XLESS_M7_TESTER          the TestFlight tester's email (step 5; one of the team's users)          required
 #   XLESS_M7_CONTACT_FIRST, XLESS_M7_CONTACT_LAST, XLESS_M7_CONTACT_PHONE, XLESS_M7_CONTACT_EMAIL
 #                            App Review's contact (app.yml review.contact)                           required
@@ -26,7 +35,8 @@
 #   XLESS_M7_SKU             default: from the bundle ID
 #   XLESS_M7_COMPANY         the seller name, when this is the team's first app (provision --company-name)
 #   XLESS_M7_DEVICE_UDID, XLESS_M7_DEVICE_NAME   optional: a device to register (and disable in --cleanup)
-#   XLESS_M7_DIR             the state and the app's copy (default: ${XDG_STATE_HOME:-~/.local/state}/xless-m7)
+#   XLESS_M7_DIR             the state and the app's copy (default: ${XDG_STATE_HOME:-~/.local/state}/xless-m7;
+#                            with --real-app: .../xless-m7-real-app)
 #   XLESS_M7_RECORD          the record (default: docs/acceptance-m7.md of this checkout)
 #   XLESS                    the xless to run (default: xless on PATH: the release candidate)
 #   XLESS_M7_POLL            seconds between App Review checks with --wait (default 1800)
@@ -41,19 +51,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/scripts/docker-context.sh"   # docker_context: the docker xless run --docker uses (step 8 decides it: D)
 D=(docker)
 XLESS="${XLESS:-xless}"
-DIR="${XLESS_M7_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/xless-m7}"
-STATE="$DIR/state"
 RECORD="${XLESS_M7_RECORD:-$ROOT/docs/acceptance-m7.md}"
-APP="$DIR/app"
 HUMAN="${XLESS_M7_HUMAN:-ask}"
 POLL="${XLESS_M7_POLL:-1800}"
-BEGIN_MARK='<!-- acceptance-m7:record:begin -->'
-END_MARK='<!-- acceptance-m7:record:end -->'
 GROUP="M7 Acceptance"
 # Exit codes: 0 done, 1 a check failed, 2 usage or setup, 75 come back later (App Review), 76 Apple rejected it.
 EX_LATER=75; EX_REJECTED=76
 
-mode=run; WAIT=0
+say() { printf '==> %s\n' "$*" >&2; }
+die() { printf 'acceptance-m7: %s\n' "$*" >&2; exit 2; }
+
+mode=run; WAIT=0; REAL=0; REAL_DIR=""; RUN_TARGET=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --contract) mode=contract ;;
@@ -61,14 +69,42 @@ while [[ $# -gt 0 ]]; do
     --dry-run) mode=dry ;;
     --cleanup) mode=cleanup ;;
     --wait) WAIT=1 ;;
+    --real-app) [[ $# -ge 2 ]] || die "--real-app needs the real app's appstore/ directory (see --help)"; REAL=1; REAL_DIR="$2"; shift ;;
+    --run) [[ $# -ge 2 ]] || die "--run needs the app's project directory or overlay file (see --help)"; RUN_TARGET="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
 done
 
-say() { printf '==> %s\n' "$*" >&2; }
-die() { printf 'acceptance-m7: %s\n' "$*" >&2; exit 2; }
+# KEY FILE: a top-level scalar of a YAML file (quotes and a trailing comment taken off), or nothing
+yaml_scalar() { [[ -f "$2" ]] || return 0; awk -F': *' -v k="$1" '$1 == k { v = $2; sub(/[[:space:]]*#.*$/, "", v); gsub(/["\047[:space:]]/, "", v); print v; exit }' "$2"; }
+
+[[ -z "$RUN_TARGET" || $REAL == 1 ]] || die "--run goes with --real-app"
+if [[ $REAL == 1 ]]; then
+  # #181: a real app, its version submitted by the maintainer; nothing is created, so nothing is cleaned up.
+  [[ "$mode" != cleanup ]] || die "--real-app makes nothing to clean up: it creates no key, certificate, device or tester"
+  [[ -d "$REAL_DIR" ]] || die "$REAL_DIR is not a directory: give the real app's appstore/ directory"
+  REAL_DIR="$(cd "$REAL_DIR" && pwd)"
+  BUNDLE="$(yaml_scalar bundleID "$REAL_DIR/app.yml")"
+  [[ -n "$BUNDLE" ]] || die "$REAL_DIR has no app.yml with a bundleID: give the real app's appstore/ directory"
+  if [[ -d "$RUN_TARGET" ]]; then RUN_TARGET="$(cd "$RUN_TARGET" && pwd)"
+  elif [[ -f "$RUN_TARGET" ]]; then RUN_TARGET="$(cd "$(dirname "$RUN_TARGET")" && pwd)/$(basename "$RUN_TARGET")"
+  elif [[ -n "$RUN_TARGET" ]]; then die "--run $RUN_TARGET is neither a project directory nor an overlay file"; fi
+  DIR="${XLESS_M7_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/xless-m7-real-app}"
+  BEGIN_MARK='<!-- acceptance-m7:real-app:begin -->'
+  END_MARK='<!-- acceptance-m7:real-app:end -->'
+  ORDER="0 6 7 9"
+else
+  DIR="${XLESS_M7_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/xless-m7}"
+  BEGIN_MARK='<!-- acceptance-m7:record:begin -->'
+  END_MARK='<!-- acceptance-m7:record:end -->'
+  # Step 8 (Docker) runs before step 6: once App Review approves the version, Apple takes no more builds of it. Step 7
+  # reads what the watchers of steps 5 and 8 found.
+  ORDER="0 1 2 3 4 5 8 6 7 9"
+fi
+STATE="$DIR/state"
+APP="$DIR/app"
 
 # ---- state ---------------------------------------------------------------------------------------------------------
 # key=value lines, one value per key, never a secret (IDs, names, the steps done).
@@ -106,22 +142,39 @@ hide() {   # VALUE: never shown in the record (values under 3 characters would m
   local name="M7_HIDE_${#HIDE_VARS[@]}"
   export "$name=$1"; HIDE_VARS+=("$name")
 }
-# The values learnt from Apple along the way (state: appleid, issuer, teamname.N, provider.N): hidden from then on, and
+# The values learnt from Apple along the way (state: appleid, issuer, teamname.N, provider.N, and with --real-app the
+# app's App Store Connect IDs, rid.N): hidden from then on, and
 # every part of the record is redacted again when it is rendered, so they are hidden in what came before they were known
 # too.
 hide_learnt() {
   local key
   [[ -f "$STATE" ]] || return 0
-  while IFS= read -r key; do hide "$(state_get "$key")"; done < <(awk -F= '$1 == "appleid" || $1 == "issuer" || $1 ~ /^(teamname|provider)\./ { print $1 }' "$STATE")
+  while IFS= read -r key; do hide "$(state_get "$key")"; done < <(awk -F= '$1 == "appleid" || $1 == "issuer" || $1 ~ /^(teamname|provider|rid)\./ { print $1 }' "$STATE")
 }
 have_redact=""
 redact() { redact_secrets | tidy_paths; }
-# This kit's directory and $HOME are shown as <kit> and ~ (the record is public; paths name the user).
+# This kit's directory and $HOME are shown as <kit> and ~ (the record is public; paths name the user); with --real-app,
+# the app's appstore/ directory and its project as <appstore> and <project> (a project's directory is often named
+# after the app). TIDY: FROM and TO, the longest FROM first (tidy_setup).
+TIDY=()
+tidy_setup() {
+  local pairs=("$DIR" "<kit>" "$HOME" "~") project="" i
+  if [[ $REAL == 1 ]]; then
+    if [[ -d "$RUN_TARGET" ]]; then project="$RUN_TARGET"; elif [[ -n "$RUN_TARGET" ]]; then project="$(dirname "$RUN_TARGET")"; else project="$(dirname "$REAL_DIR")"; fi
+    pairs+=("$REAL_DIR" "<appstore>")
+    [[ "$project" == "$HOME" || "$project" == / ]] || pairs+=("$project" "<project>")
+  fi
+  TIDY=()
+  while IFS= read -r i; do TIDY+=("${pairs[$i]}" "${pairs[$((i + 1))]}"); done < <(
+    for ((i = 0; i < ${#pairs[@]}; i += 2)); do printf '%s %s\n' "${#pairs[$i]}" "$i"; done | sort -k1,1nr -k2,2n | cut -d' ' -f2)
+}
+tidy_setup
 tidy_paths() {
-  awk -v a="$DIR" -v c="$HOME" '
+  M7_TIDY="$(printf '%s\n' "${TIDY[@]}")" awk '
     function swap(s, from, to,   i) { if (length(from) < 2) return s
       while ((i = index(s, from)) > 0) s = substr(s, 1, i - 1) to substr(s, i + length(from)); return s }
-    { print swap(swap($0, a, "<kit>"), c, "~") }'
+    BEGIN { n = split(ENVIRON["M7_TIDY"], p, "\n") }
+    { line = $0; for (i = 1; i < n; i += 2) line = swap(line, p[i], p[i + 1]); print line }'
 }
 redact_secrets() {
   if [[ -z "$have_redact" ]]; then
@@ -198,23 +251,33 @@ step_titles=(
   "Docker: xless run --docker with the store; the build container never sees a secret"
   "Neither developer.apple.com nor appstoreconnect.apple.com was opened in a browser"
 )
+if [[ $REAL == 1 ]]; then
+  step_titles[0]="Live contract check with the real app, its submission included (read-only)"
+  step_titles[6]="App Review of the version submitted with --release manual: Pending Developer Release, then xless release publish"
+  step_titles[7]="Security: no secret under \$HOME but the store, vault strings, process environments, core dumps, --verbose, nothing held after secrets lock, auth logout and lock"
+  step_titles[9]="Neither developer.apple.com nor appstoreconnect.apple.com was opened in a browser, from the submission to the release"
+fi
+
+# The steps of this mode, in their numbers' order.
+steps_shown() { printf '%s\n' $ORDER | sort -n; }
 
 render() {
   local body="$DIR/rendered.$$" i r status text
   {
     printf '%s\n' "$BEGIN_MARK"
-    printf '## Record\n\n'
+    if [[ $REAL == 1 ]]; then printf '## Record of the real app\n\n'; else printf '## Record\n\n'; fi
     printf -- '- Started: %s; last updated: %s\n' "$(state_get started)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf -- '- Machine: %s\n' "$(state_get machine)"
     printf -- '- xless: %s\n' "$(state_get xless_version)"
-    printf -- '- App: bundle ID %s, name "%s"\n\n' "\`$(state_get cfg.bundle)\`" "$(state_get cfg.name)"
+    if [[ $REAL == 1 ]]; then printf -- '- App: a real app of the team (its bundle ID, name and IDs are not recorded)\n\n'
+    else printf -- '- App: bundle ID %s, name "%s"\n\n' "\`$(state_get cfg.bundle)\`" "$(state_get cfg.name)"; fi
     printf '| # | Criterion | Result |\n|---|---|---|\n'
-    for i in "${!step_titles[@]}"; do
+    for i in $(steps_shown); do
       r="$(state_get "result.$i")"; status="${r%%|*}"; text="${r#*|}"
       [[ -n "$r" ]] || { status="not run"; text=""; }
       printf '| %s | %s | **%s**%s |\n' "$i" "${step_titles[$i]}" "$status" "${text:+ — $text}"
     done
-    for i in "${!step_titles[@]}"; do
+    for i in $(steps_shown); do
       [[ -f "$(printf '%s/record/%02d.md' "$DIR" "$i")" ]] || continue
       printf '\n### %s. %s\n' "$i" "${step_titles[$i]}"
       cat "$(printf '%s/record/%02d.md' "$DIR" "$i")"
@@ -868,7 +931,33 @@ cleanup() {
 }
 
 # ---- the plan, for --dry-run ----------------------------------------------------------------------------------------
+dry_run_real() {
+  local build="xless run <project> --to package (with --run <project> or --run <overlay.yml>)"
+  [[ -z "$RUN_TARGET" ]] || build="xless run $RUN_TARGET --to package"
+  cat <<EOF
+The M7 checks on a real app (#181), as this script would run them (nothing is run now). The version of $REAL_DIR
+must already be in App Review, submitted beforehand by you with --release manual (auto or a date never waits for
+xless release publish): this mode submits nothing, and creates or removes nothing on the account.
+
+ 0. XLESS_LIVE_APPLE=1 xless live-check --team <team> --app <the app's bundle ID>     (a FAIL stops the run)
+    (after: xless auth login --keep 30m --verbose, its trace scanned; only when no session is kept)
+ 6. xless release status --json until Pending Developer Release (exit 75: in review, run again later; 76: rejected);
+    xless release publish --json (on Pending Developer Release only), then xless release status: released;
+    a version released before the kit looked is SKIPPED (publish not checked); the processes of the step are watched
+ 7. key files under \$HOME; strings on the store (when it is the vault); process environments of step 6 and of
+    $build: signs and packages with the store, uploads nothing;
+    coredumpctl; the --verbose traces;
+    xless secrets lock, xless auth logout, xless lock: what xless auth status and the keyring hold after each
+ 9. QUESTION: from the submission of this version to its release, was a portal opened in a browser?
+
+Hidden in the record, besides the kit's: the app's bundle ID, App Store names, product names and App Store Connect IDs;
+its paths are shown as <appstore> and <project>.
+The record goes to $RECORD (between its real-app markers), the state to $STATE.
+EOF
+}
+
 dry_run() {
+  [[ $REAL == 0 ]] || { dry_run_real; return; }
   cat <<EOF
 The M7 acceptance (#105), as this script would run it (nothing is run now):
 
@@ -900,10 +989,13 @@ EOF
 
 status() {
   local i r
-  [[ -f "$STATE" ]] || { echo "Nothing done yet ($STATE does not exist)."; return 0; }
-  echo "State: $STATE; record: $RECORD"
-  echo "App: $(state_get cfg.bundle) \"$(state_get cfg.name)\", team $(state_get cfg.team)"
-  for i in "${!step_titles[@]}"; do
+  if [[ ! -f "$STATE" ]]; then echo "Nothing done yet ($STATE does not exist)."
+  else
+    echo "State: $STATE; record: $RECORD"
+    if [[ $REAL == 1 ]]; then echo "App: the real app of $REAL_DIR, team $(state_get cfg.team)"
+    else echo "App: $(state_get cfg.bundle) \"$(state_get cfg.name)\", team $(state_get cfg.team)"; fi
+  fi
+  for i in $(steps_shown); do
     r="$(state_get "result.$i")"; r="${r%%|*}"   # PASS|FAIL|PENDING|SKIPPED, without the note
     printf '%2s. %-8s %s\n' "$i" "${r:--}" "${step_titles[$i]}"
   done
@@ -926,21 +1018,47 @@ machine() {
 [[ -n "$(state_get machine)" ]] || state_set machine "$(machine)"
 [[ -n "$(state_get xless_version)" ]] || state_set xless_version "$("$XLESS" --version 2>/dev/null || echo unknown)"
 
-RANDOM_PART="$(state_get random)"; [[ -n "$RANDOM_PART" ]] || { RANDOM_PART="$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; state_set random "$RANDOM_PART"; }
 TEAM="$(setting team XLESS_M7_TEAM)"
 need XLESS_M7_TEAM "$TEAM"
 [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || die "XLESS_M7_TEAM=$TEAM is not a 10-character team ID"
-BUNDLE="$(setting bundle XLESS_M7_BUNDLE_ID "dev.xless.m7.a$RANDOM_PART")"
-[[ "$BUNDLE" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || die "XLESS_M7_BUNDLE_ID=$BUNDLE is not a bundle ID (letters, digits, hyphens and dots)"
-NAME="$(setting name XLESS_M7_APP_NAME "xless M7 $RANDOM_PART")"
-SKU="$(setting sku XLESS_M7_SKU "XLESSM7$(printf '%s' "$RANDOM_PART" | tr '[:lower:]' '[:upper:]')")"
-COMPANY="$(setting company XLESS_M7_COMPANY)"
-TESTER="$(setting tester XLESS_M7_TESTER)"
-UDID="$(setting udid XLESS_M7_DEVICE_UDID)"
-DEVICE_NAME="$(setting device_name XLESS_M7_DEVICE_NAME)"
-M7_FIRST="$(setting contact_first XLESS_M7_CONTACT_FIRST)"; M7_LAST="$(setting contact_last XLESS_M7_CONTACT_LAST)"
-M7_PHONE="$(setting contact_phone XLESS_M7_CONTACT_PHONE)"; M7_EMAIL="$(setting contact_email XLESS_M7_CONTACT_EMAIL)"
+if [[ $REAL == 1 ]]; then
+  # The directory is given on every run; the state keeps it to tell when another one is given, and keeps --run.
+  prev="$(state_get cfg.appstore)"
+  [[ -z "$prev" || "$prev" == "$REAL_DIR" ]] || say "note: this run's state was made with --real-app $prev, not $REAL_DIR (remove $DIR to start over)"
+  state_set cfg.appstore "$REAL_DIR"
+  if [[ -n "$RUN_TARGET" ]]; then state_set cfg.run "$RUN_TARGET"; else RUN_TARGET="$(state_get cfg.run)"; fi
+  APP_VERSION="$(setting app_version XLESS_M7_APP_VERSION)"
+  APPSTORE="$REAL_DIR"
+  state_set app_ready 1   # step 0 reads the app (--app)
+  NAME="" SKU="" COMPANY="" TESTER="" UDID="" DEVICE_NAME="" M7_FIRST="" M7_LAST="" M7_PHONE="" M7_EMAIL=""
+  # The app's identity: its bundle ID, its App Store names, its product names (xless.yml or the overlay).
+  hide "$BUNDLE"
+  for f in "$REAL_DIR"/*/name.txt; do [[ ! -f "$f" ]] || while IFS= read -r v || [[ -n "$v" ]]; do hide "$v"; done < "$f"; done
+  project_yml="$(dirname "$REAL_DIR")/xless.yml"
+  if [[ -f "$RUN_TARGET" ]]; then project_yml="$RUN_TARGET"; elif [[ -d "$RUN_TARGET" ]]; then project_yml="$RUN_TARGET/xless.yml"; fi
+  if [[ -f "$project_yml" ]]; then
+    while IFS= read -r v; do hide "$v"; done < <(grep -o -E 'product: *"?[A-Za-z0-9_. -]+' "$project_yml" | sed -E 's/product: *"?//; s/ *$//')
+  fi
+  tidy_setup
+else
+  RANDOM_PART="$(state_get random)"; [[ -n "$RANDOM_PART" ]] || { RANDOM_PART="$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; state_set random "$RANDOM_PART"; }
+  BUNDLE="$(setting bundle XLESS_M7_BUNDLE_ID "dev.xless.m7.a$RANDOM_PART")"
+  [[ "$BUNDLE" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || die "XLESS_M7_BUNDLE_ID=$BUNDLE is not a bundle ID (letters, digits, hyphens and dots)"
+  NAME="$(setting name XLESS_M7_APP_NAME "xless M7 $RANDOM_PART")"
+  SKU="$(setting sku XLESS_M7_SKU "XLESSM7$(printf '%s' "$RANDOM_PART" | tr '[:lower:]' '[:upper:]')")"
+  COMPANY="$(setting company XLESS_M7_COMPANY)"
+  TESTER="$(setting tester XLESS_M7_TESTER)"
+  UDID="$(setting udid XLESS_M7_DEVICE_UDID)"
+  DEVICE_NAME="$(setting device_name XLESS_M7_DEVICE_NAME)"
+  M7_FIRST="$(setting contact_first XLESS_M7_CONTACT_FIRST)"; M7_LAST="$(setting contact_last XLESS_M7_CONTACT_LAST)"
+  M7_PHONE="$(setting contact_phone XLESS_M7_CONTACT_PHONE)"; M7_EMAIL="$(setting contact_email XLESS_M7_CONTACT_EMAIL)"
+  APP_VERSION=""
+  APPSTORE="$APP/appstore"
+fi
 export M7_FIRST M7_LAST M7_PHONE M7_EMAIL
+# Every release command of both modes: the app's appstore/ directory and the team (and, with --real-app, the version
+# in App Review when XLESS_M7_APP_VERSION names it).
+REL=(--dir "$APPSTORE" --team "$TEAM"); [[ -z "$APP_VERSION" ]] || REL+=(--app-version "$APP_VERSION")
 for v in "$TEAM" "$TESTER" "$UDID" "$M7_FIRST" "$M7_LAST" "$M7_PHONE" "$M7_EMAIL" "$DEVICE_NAME" "$COMPANY"; do hide "$v"; done
 hide_learnt
 # Secret-like variables already in this shell are the user's, not the run's: listed once, not counted.
@@ -949,15 +1067,15 @@ BASELINE_SECRETS="$(secret_env_names | tr '\n' ' ')"
 if [[ "$mode" == cleanup ]]; then cleanup; exit 0; fi
 if [[ "$mode" == contract ]]; then STEP=0; step0 "on its own" sign-in; exit $?; fi
 
-need XLESS_M7_TESTER "$TESTER"
-need XLESS_M7_CONTACT_FIRST "$M7_FIRST"; need XLESS_M7_CONTACT_LAST "$M7_LAST"
-need XLESS_M7_CONTACT_PHONE "$M7_PHONE"; need XLESS_M7_CONTACT_EMAIL "$M7_EMAIL"
+if [[ $REAL == 0 ]]; then
+  need XLESS_M7_TESTER "$TESTER"
+  need XLESS_M7_CONTACT_FIRST "$M7_FIRST"; need XLESS_M7_CONTACT_LAST "$M7_LAST"
+  need XLESS_M7_CONTACT_PHONE "$M7_PHONE"; need XLESS_M7_CONTACT_EMAIL "$M7_EMAIL"
+fi
 if [[ -n "$BASELINE_SECRETS" ]]; then say "note: this shell already has $BASELINE_SECRETS(yours: not counted by the checks)"; fi
 render
 
-# Step 8 (Docker) runs before step 6: once App Review approves the version, Apple takes no more builds of it. Step 7
-# reads what the watchers of steps 5 and 8 found.
-for STEP in 0 1 2 3 4 5 8 6 7 9; do
+for STEP in $ORDER; do
   if done_step "$STEP"; then say "step $STEP: done before, skipped"; continue; fi
   say "step $STEP: ${step_titles[$STEP]}"
   printf '\n_%s_\n' "$(date -u +%Y-%m-%dT%H:%MZ)" >> "$(frag)"
