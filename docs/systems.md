@@ -37,6 +37,10 @@ A whole run against a real Apple account, for a new app, from the first API key 
 to App Review, was made on Linux arm64 on 2026-11-24: [acceptance-m7.md](acceptance-m7.md). The approval, the release to the App Store
 and the two last checks of that list were not part of it ([#181](https://github.com/fmsouza/xless/issues/181)).
 
+Whether Tauri, Cargo and React Native apps could build on a bare host with what `xless setup` installs, without Docker, is
+evaluated, not decided:
+[research/native-linux-builds.md](research/native-linux-builds.md#a-staged-path).
+
 ## macOS
 
 Swift packages build with the Xcode that is installed, for devices, the simulator and macOS, with no SDK export and no Docker.
