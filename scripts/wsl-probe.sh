@@ -2,11 +2,13 @@
 # Probes a WSL distribution for what docs/research/wsl-builds.md asks before a build started by Windows may sign (#200). Run inside the
 # distribution, as the user builds run as (scripts/wsl-probe.ps1 starts it so, with this file on standard input). Needs no root.
 #   wsl-probe.sh facts                what xless run --started-by-windows checks (WSLBuildCheck), by grep and test
-#   wsl-probe.sh drives-over-vsock    whether this user can reach Windows over vsock, and whether anything there answers 9P
+#   wsl-probe.sh drives-over-vsock [ports]  whether this user can reach Windows over vsock, and whether anything there answers 9P;
+#                                     ports: where 9P answered in the control (comma-separated), without which nothing accepted is unknown
+#   wsl-probe.sh drives-over-vsock-control  in a distribution with Windows' drives mounted, as root: where 9P answers, the control
 #   wsl-probe.sh tty [file]           whether /dev/tty can be opened, with stdin and stdout as they are (the line to file, if given)
-#   wsl-probe.sh crash <limit>        ulimit -c <limit>, then a process that crashes: Windows' side looks for its dump
-# One line per result: RESULT <id> <settled|not-settled|unknown> <detail>. "settled" is the answer that lets a build sign. Exit 0,
-# or 2 when misused.
+#   wsl-probe.sh crash <limit>        ulimit -c <limit>, then a process that crashes (named process=<name>): Windows' side looks for its dump
+# One line per result: RESULT <id> <settled|not-settled|unknown> <detail>. "settled" is the answer that lets a build sign. A control's:
+# CONTROL <id> <what it found> <detail>. Exit 0, or 2 when misused.
 # WSL_PROBE_ROOT: where the system's files are (tests; owners are then compared with its own). WSL_PROBE_UID and WSL_PROBE_GROUPS:
 # instead of id's (tests).
 set -u
@@ -14,7 +16,7 @@ LC_ALL=C
 export LC_ALL
 root="${WSL_PROBE_ROOT:-}"
 
-usage() { echo "usage: wsl-probe.sh facts | drives-over-vsock | tty [file] | crash <limit>" >&2; exit 2; }
+usage() { echo "usage: wsl-probe.sh facts | drives-over-vsock [ports] | drives-over-vsock-control | tty [file] | crash <limit>" >&2; exit 2; }
 result() { printf 'RESULT %s %s %s\n' "$1" "$2" "$3"; }
 
 is_wsl() { grep -qi microsoft "$root/proc/sys/kernel/osrelease" 2>/dev/null; }
@@ -24,7 +26,8 @@ is_wsl() { grep -qi microsoft "$root/proc/sys/kernel/osrelease" 2>/dev/null; }
 node() { ls -ldn "$1" 2>/dev/null | awk 'NR == 1 { print $3, $1 }'; }
 # Whether a path is root's (the fixture's owner's, under WSL_PROBE_ROOT), no link, and writable by its owner alone.
 held() {
-  owner=$(node "$root/") ; owner=${owner%% *}
+  owner=0
+  if [ -n "$root" ]; then owner=$(node "$root/"); owner=${owner%% *}; fi
   [ -e "$1" ] && [ ! -L "$1" ] || return 1
   info=$(node "$1")
   [ -n "$info" ] && [ "${info%% *}" = "$owner" ] || return 1
@@ -103,23 +106,32 @@ facts() {
 }
 
 # Whether this user can make a vsock socket, what vsock connections and listeners ss shows, and whether anything at the host (CID 2)
-# accepts a connection on those ports or 50000-50010, and answers 9P's Tversion there.
+# accepts a connection on those ports, 50000-50010 and the control's, and answers 9P's Tversion there. With "control": where 9P answers,
+# for the probe in xless's distribution to be told (the same, run as root where Windows' drives are mounted).
 vsock() {
-  if ! is_wsl; then result drives-over-vsock unknown "not-wsl"; return 0; fi
-  command -v python3 >/dev/null 2>&1 || { result drives-over-vsock unknown "no python3"; return 0; }
+  mode="$1" control="${2:-}"
+  if [ "$mode" = probe ]; then id="RESULT drives-over-vsock"; else id="CONTROL drives-over-vsock"; fi
+  if ! is_wsl; then echo "$id unknown not-wsl"; return 0; fi
+  command -v python3 >/dev/null 2>&1 || { echo "$id unknown no python3"; return 0; }
   ports=""
   if command -v ss >/dev/null 2>&1; then
     ports=$(ss -H -a --vsock 2>/dev/null | awk '{ for (i = 5; i <= 6; i++) { n = split($i, a, ":"); if (n == 2 && a[2] ~ /^[0-9]+$/) print a[2] } }' | sort -u | tr '\n' ' ')
     shown=$(ss -H -a --vsock 2>/dev/null | wc -l | tr -d ' ')
   else shown="no-ss"; fi
-  python3 - "$shown" "$ports" <<'PY'
+  python3 - "$mode" "$shown" "$ports" "$control" <<'PY'
 import socket, struct, sys
-shown, ports = sys.argv[1], sorted({int(p) for p in sys.argv[2].split()} | set(range(50000, 50011)))
-def say(state, detail): print("RESULT drives-over-vsock %s %s" % (state, detail))
+mode, shown, found, control = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+controlled = sorted({int(p) for p in control.split(",") if p})
+ports = sorted({int(p) for p in found.split()} | set(range(50000, 50011)) | set(controlled))
+def say(state, detail):
+    print(("RESULT drives-over-vsock %s %s" if mode == "probe" else "CONTROL drives-over-vsock %s %s") % (state, detail))
+def listed(ports):
+    return ",".join(map(str, ports))
 try:
     socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM).close()
 except (AttributeError, OSError) as error:
-    say("settled", "no vsock socket for this user: %s" % (getattr(error, "strerror", None) or error))
+    # no vsock socket at all: no way over vsock, whatever a control says
+    say("settled" if mode == "probe" else "none", "no vsock socket for this user: %s" % (getattr(error, "strerror", None) or error))
     sys.exit(0)
 accepted, answered = [], []
 version = b"9P2000.L"
@@ -141,12 +153,16 @@ for port in ports:
     except OSError:
         pass
     s.close()
-if answered:
-    say("not-settled", "9P answered on port %s (ss: %s lines)" % (",".join(map(str, answered)), shown))
+if mode == "control":
+    say(listed(answered) or "none", "9P answered on %d of %d ports, accepted on %s (ss: %s lines)" % (len(answered), len(ports), listed(accepted) or "none", shown))
+elif answered:
+    say("not-settled", "9P answered on port %s (ss: %s lines)" % (listed(answered), shown))
 elif accepted:
-    say("unknown", "accepted on port %s, no 9P answer (ss: %s lines)" % (",".join(map(str, accepted)), shown))
+    say("unknown", "accepted on port %s, no 9P answer (ss: %s lines)" % (listed(accepted), shown))
+elif controlled:
+    say("settled", "a socket, but nothing accepted on %d ports, %s among them, where 9P answered in the control (ss: %s lines)" % (len(ports), listed(controlled), shown))
 else:
-    say("settled", "a socket, but nothing accepted on %d ports (ss: %s lines)" % (len(ports), shown))
+    say("unknown", "a socket, nothing accepted on %d ports, but no control said where 9P answers (ss: %s lines)" % (len(ports), shown))
 PY
 }
 
@@ -171,15 +187,27 @@ crash() {
   # shellcheck disable=SC3045
   ulimit -c "$limit" 2>/dev/null || { result crash-dump unknown "ulimit -c $limit refused"; return 0; }
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  sh -c 'kill -SEGV $$' 2>/dev/null
+  # A shell of a name of its own, for the dump's name to tell it from any other; sh itself where that copy does not run (busybox's applet
+  # is its name).
+  process=sh crashing=sh
+  dir=$(mktemp -d 2>/dev/null) || dir=""
+  if [ -n "$dir" ] && cp /bin/sh "$dir/xlessprobecrash" 2>/dev/null && "$dir/xlessprobecrash" -c : 2>/dev/null; then
+    process=xlessprobecrash crashing="$dir/xlessprobecrash"
+  fi
+  "$crashing" -c 'kill -SEGV $$' 2>/dev/null
   code=$?
-  result crash-dump unknown "crashed at $at with core limit $limit (exit $code): Windows' side looks for a new dump"
+  [ -z "$dir" ] || rm -rf "$dir"
+  result crash-dump unknown "crashed at $at with core limit $limit (exit $code, signal 11) process=$process : Windows' side looks for its dump"
 }
 
 [ "$#" -ge 1 ] || usage
 case "$1" in
   facts) [ "$#" = 1 ] || usage; facts ;;
-  drives-over-vsock) [ "$#" = 1 ] || usage; vsock ;;
+  drives-over-vsock)
+    [ "$#" -le 2 ] || usage
+    case "${2-50000}" in ''|,*|*,|*,,*|*[!0-9,]*) usage ;; esac
+    vsock probe "${2:-}" ;;
+  drives-over-vsock-control) [ "$#" = 1 ] || usage; vsock control ;;
   tty) [ "$#" -le 2 ] || usage; tty_probe "${2:-}" ;;
   crash) [ "$#" = 2 ] || usage; crash "$2" ;;
   *) usage ;;

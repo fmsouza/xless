@@ -21,6 +21,9 @@ sh "$script" nonsense >/dev/null 2>&1; [ $? -eq 2 ] || fail "an unknown section 
 sh "$script" >/dev/null 2>&1; [ $? -eq 2 ] || fail "no section is not exit 2"
 sh "$script" crash >/dev/null 2>&1; [ $? -eq 2 ] || fail "crash without a limit is not exit 2"
 sh "$script" crash x1 >/dev/null 2>&1; [ $? -eq 2 ] || fail "crash x1 is not exit 2"
+sh "$script" drives-over-vsock 50000,x >/dev/null 2>&1; [ $? -eq 2 ] || fail "drives-over-vsock with a port that is no number is not exit 2"
+sh "$script" drives-over-vsock , >/dev/null 2>&1; [ $? -eq 2 ] || fail "drives-over-vsock with no port is not exit 2"
+sh "$script" drives-over-vsock-control 1 >/dev/null 2>&1; [ $? -eq 2 ] || fail "drives-over-vsock-control with an argument is not exit 2"
 set -e
 { sh "$script" nonsense 2>&1 || true; } | grep -q '^usage: ' || fail "an unknown section says no usage"
 
@@ -102,6 +105,24 @@ probe tty "$t/tty-file" < /dev/null > /dev/null
 line tty-with-piped-stdin "$t/tty-file" >/dev/null
 probe crash 0 > "$t/crash" 2>/dev/null
 line crash-dump "$t/crash" | grep -q 'unknown' || fail "crash: $(cat "$t/crash")"
+# the process that crashes is named, for Windows' side to find its dump by (wsl-crash-<time>-<pid>-<name>-<signal>.dmp)
+line crash-dump "$t/crash" | grep -Eq ' process=[A-Za-z0-9_.-]+ ' || fail "crash names no process: $(cat "$t/crash")"
+# drives-over-vsock: "nothing accepted" is settled only after a control said where 9P answers (wsl-builds.md#drives-over-vsock)
+probe drives-over-vsock > "$t/vsock" 2>/dev/null
+[ "$(wc -l < "$t/vsock" | tr -d ' ')" = 1 ] || fail "vsock: $(cat "$t/vsock")"
+line drives-over-vsock "$t/vsock" >/dev/null
+if grep -q '^RESULT drives-over-vsock settled ' "$t/vsock"; then
+  grep -q 'no vsock socket' "$t/vsock" || fail "settled without a control: $(cat "$t/vsock")"
+fi
+probe drives-over-vsock 50123,50124 > "$t/vsock" 2>/dev/null
+line drives-over-vsock "$t/vsock" >/dev/null
+if grep -q '^RESULT drives-over-vsock settled .*nothing accepted' "$t/vsock"; then
+  grep -q '50123,50124' "$t/vsock" || fail "the control's ports are not said: $(cat "$t/vsock")"
+fi
+! grep -q 'no control' "$t/vsock" || fail "a control was given: $(cat "$t/vsock")"
+probe drives-over-vsock-control > "$t/control" 2>/dev/null
+grep -Eq '^CONTROL drives-over-vsock (none|[0-9]+(,[0-9]+)*) ' "$t/control" || fail "control: $(cat "$t/control")"
+[ "$(wc -l < "$t/control" | tr -d ' ')" = 1 ] || fail "control: $(cat "$t/control")"
 if ! grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
   sh "$script" drives-over-vsock > "$t/vsock" 2>/dev/null
   every "unknown not-wsl" "$t/vsock"

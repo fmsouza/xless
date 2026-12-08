@@ -52,23 +52,29 @@ code that is not a tool of xless's?
 **Why it matters.** A build that reaches the drives can write a program that Windows starts for you, and read every file of yours
 there: the store's sealed file included.
 
-**The probe.** `wsl-probe.sh drives-over-vsock`, as the user `xless`: whether a vsock socket can be made at all, what `ss --vsock`
-shows, and whether anything at the host (CID 2) accepts a connection on those ports or on 50000-50010 and answers 9P's `Tversion`
-there. **Control:** none yet; a distribution with automount on is the one to compare with. **Settled:** no socket can be made, or
-nothing accepted and nothing answered. It does not run under xless's filter: it says what code that is not a tool of xless's can do.
+**The probe.** `wsl-probe.sh drives-over-vsock <ports>`, as the user `xless`: whether a vsock socket can be made at all, what `ss
+--vsock` shows, and whether anything at the host (CID 2) accepts a connection on those ports, on 50000-50010 or on the control's, and
+answers 9P's `Tversion` there. **Control:** `wsl-probe.ps1` first imports the same image a second time, as
+`xless-probe-<random>-control`, with automount on, keeps it running beside xless's (one VM holds both), and runs
+`wsl-probe.sh drives-over-vsock-control` in it as root: the ports where 9P answers there are `<ports>`. **Settled:** no vsock socket
+can be made by the user, or the control found 9P and nothing accepted, there or anywhere else. Nothing accepted without a control that
+found 9P is `unknown`. It does not run under xless's filter: it says what code that is not a tool of xless's can do.
 
 **Result:** not run.
 
 ### crash-dump
 
-**The question.** WSL gives a crash to its own handler, which writes the dump to your Windows user's `%TEMP%` (read in WSL's source,
-not tried). Does a core limit of 1 byte stop it?
+**The question.** WSL gives a crash to its own handler, which writes the dump to `wsl-crashes` in your Windows user's temporary
+directory, as `wsl-crash-<time>-<pid>-<process>-<signal>.dmp`, every character but a letter, a digit, `.` and `-` made `_`
+(`CrashDumpFolder` of `.wslconfig` puts it elsewhere; `WslCoreConfig.cpp` and `WslCoreVm.cpp` of microsoft/WSL at ceff1e9, read, not
+tried). Does a core limit of 1 byte stop it?
 
 **Why it matters.** The signing process holds secrets in clear; a dump of it on `C:` is outside WSL's memory.
 
-**The probe.** `wsl-probe.ps1` runs `wsl-probe.sh crash unlimited` (the control: it must leave a new file under `%TEMP%`, else the
-answer is `unknown`), then `crash 1`, and compares the files under `%TEMP%` by name and time. **Settled:** the control left a dump,
-and the limit of 1 byte none.
+**The probe.** `wsl-probe.sh crash <limit>` crashes a copy of `sh` named `xlessprobecrash` with SIGSEGV (`sh` itself where that copy
+does not run) and says the name. `wsl-probe.ps1` runs `crash unlimited`, the control: it must leave a new dump of that name and signal
+11 in `%TEMP%\wsl-crashes`, else the answer is `unknown`; then `crash 1`, and looks there again, 10 seconds after each. Nothing else
+under `%TEMP%` counts. **Settled:** the control left a dump, and the limit of 1 byte none.
 
 **Result:** not run.
 
@@ -102,7 +108,8 @@ whether virtualization is on, and whether `wsl --import` of a tar of one empty d
   as WSL 2 fails: "WSL 2 requires an update to its kernel component". Not usable as it is; whether `wsl --update` on the runner makes it
   so is not tried.
 - `windows-2025` (Windows 10.0.26100): WSL 3.0.5.0, kernel 6.18.58.1-1, WSLg 1.0.79, "Default Version: 2".
-  `VirtualizationFirmwareEnabled=False`, `HypervisorPresent=True`. The import of an empty tar is refused
+  `HypervisorPresent=True`; `VirtualizationFirmwareEnabled` varies with the host the job lands on (False in that run, True in run
+  48164411801). The import of an empty tar is refused
   (`WSL_E_NOT_A_LINUX_DISTRO`, "The imported file is not a valid Linux distribution"): what WSL wants of a root file system is not known
   here, so whether a real image imports, and starts, there is still open. That is the next probe of this question.
 
@@ -118,8 +125,9 @@ each gave.
 ### wsl-exec-arguments
 
 Does `wsl.exe` hand on what follows `--exec` as `CommandLineToArgvW` splits it, or does its own reading of its command line differ? The
-probe runs `printf '%s\0'` with the list of `WSLLaunchTests` and compares the bytes. Until it is settled the launch refuses `"` and
-control characters outright.
+probe runs `printf '%s\0'` with the words of `WindowsCommandLineTests` (but `\\"\\`), quoted by .NET's `ArgumentList` (Microsoft's
+rule, as `WindowsCommandLine` quotes, not xless's code itself), and compares the bytes. Until it is settled the launch refuses `"`
+and control characters outright.
 
 ### system32-wsl
 
@@ -154,7 +162,8 @@ pwsh scripts/wsl-probe.ps1 -Image <rootfs file of a WSL image> -Sha256 <its SHA-
 The image and its SHA-256 are yours to give: take an Ubuntu WSL image from its publisher, and its SHA-256 from the publisher's
 signed checksum list. This page names none: none was checked for it. The probe checks the file against `-Sha256` before anything,
 imports it as `xless-probe-<random>` under `%LOCALAPPDATA%\xless-probe`, writes xless's `/etc/wsl.conf`, adds the user `xless`,
-runs every section, and unregisters it again, whatever happens. It prints `RESULT` and `INFO` lines.
+runs every section (with `xless-probe-<random>-control` beside it for `drives-over-vsock`), and unregisters both again, whatever
+happens. It prints `RESULT` and `INFO` lines.
 
 ## How to settle one
 
