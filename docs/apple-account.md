@@ -97,6 +97,8 @@ Touch your security key (Yubico YubiKey OTP+FIDO+CCID) to sign in.
 - **Windows:** not yet. Windows lets only its own dialog speak to a security key, which xless does not use: choose the code
   instead, where the Apple ID has another device or number for one.
 - **No key plugged in:** xless asks you to plug one in and press Enter. NFC and Bluetooth keys are not supported.
+- **Another program using the key:** a browser waiting for a touch keeps the key busy, and xless says so: finish or
+  cancel what the browser asked, then re-run.
 - **Permission on macOS:** macOS normally lets a program open a security key with no question. Should it refuse, xless
   says so and names the setting: allow your terminal under System Settings > Privacy & Security > Input Monitoring,
   open it again and re-run. (xless on macOS is tested with a simulated key only, not yet with a real one.)

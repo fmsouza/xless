@@ -14,6 +14,9 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
         var userID: [UInt8]? = nil
     }
     enum Touch { case yes, never, deny }
+    /// Another program is using the key (a browser waiting for a touch): it answers on its channel with
+    /// ERR_CHANNEL_BUSY. `afterInit` still gives a channel; `always` refuses that too.
+    enum Busy { case no, afterInit, always }
 
     var credentials: [Credential]
     var rpID = "apple.com"
@@ -32,6 +35,9 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
     var omitCredentialForOneItemList = false
     var keepalives = 2
     var touch = Touch.yes
+    var busy = Busy.no
+    /// With `busy = .afterInit`, a CBOR request is answered with the CTAP2 status 0x06 rather than a CTAPHID error frame.
+    var busyAsCTAP2Status = false
     /// U2F: how many "not touched yet" answers before the signature.
     var u2fWaits = 2
     var counter: UInt32 = 7
@@ -96,6 +102,13 @@ final class SimulatedKey: HIDConnection, @unchecked Sendable {
     }
 
     private func handle(cid: UInt32, cmd: UInt8, data: [UInt8]) {
+        switch (busy, cmd) {
+        case (.always, 0x86), (.afterInit, 0x83):
+            log.append("busy"); reply(cid, 0xBF, [0x06]); return
+        case (.afterInit, 0x90):
+            log.append("busy"); reply(cid, busyAsCTAP2Status ? 0x90 : 0xBF, [0x06]); return
+        default: break
+        }
         switch cmd {
         case 0x86:
             log.append("init")

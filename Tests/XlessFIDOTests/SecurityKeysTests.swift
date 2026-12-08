@@ -116,6 +116,29 @@ final class SecurityKeysTests: XCTestCase {
         await assertFails(keys([device(refusing)]), request([registered.id]), cause: "refused")
     }
 
+    /// A browser waiting for a touch keeps the key busy: xless says so, and asks for no touch of a key that cannot sign.
+    func testAKeyAnotherProgramIsUsingIsBusyWhateverItSpeaks() async {
+        for (u2f, asStatus) in [(true, false), (false, false), (false, true)] { // U2F+FIDO2, FIDO2-only, busy as a CTAP2 status
+            let key = SimulatedKey(credentials: [registered])
+            key.u2f = u2f; key.busy = .afterInit; key.busyAsCTAP2Status = asStatus
+            let ui = ScriptedUI()
+            await assertFails(keys([device(key)]), request([registered.id]), ui: ui, cause: "busy with another program")
+            XCTAssertEqual(ui.said, [], "no touch is asked of a key that cannot sign (u2f: \(u2f), status: \(asStatus))")
+            XCTAssertEqual(key.touchesAsked, 0)
+        }
+        let refusesInit = SimulatedKey(credentials: [registered])
+        refusesInit.busy = .always
+        await assertFails(keys([device(refusesInit)]), request([registered.id]), cause: "busy with another program")
+    }
+
+    func testABusyKeyDoesNotKeepAFreeOneFromSigning() async throws {
+        let busy = SimulatedKey(credentials: [registered])
+        busy.busy = .afterInit; busy.u2f = false
+        let assertion = try await keys([device(busy, 0), device(SimulatedKey(credentials: [registered]), 1)])
+            .assertion(for: request([registered.id]), ui: ScriptedUI())
+        XCTAssertEqual(assertion.credentialID, registered.id)
+    }
+
     func testThePINIsAskedOnlyWhenTheKeyWantsIt() async throws {
         let relaxed = SimulatedKey(credentials: [registered])
         relaxed.pin = "1234"

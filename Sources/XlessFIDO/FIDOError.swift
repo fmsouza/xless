@@ -28,6 +28,11 @@ public enum FIDOError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+extension FIDOError {
+    /// The key answered ERR_CHANNEL_BUSY, as a CTAPHID error frame or as a CTAP2 status: another program is using it.
+    var isChannelBusy: Bool { self == .hid(0x06) || self == .ctap(CTAP2Status.channelBusy) }
+}
+
 /// CTAP2 status codes xless reacts to (CTAP 2.1, section 8.2).
 public enum CTAP2Status {
     public static let ok: UInt8 = 0x00
