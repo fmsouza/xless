@@ -238,7 +238,7 @@ for target in package.targets where ["XlessCoreTests", "XlessVaultTests", "Xless
 }
 package.targets += [
     .target(name: "CXlessWindows", linkerSettings: ["Advapi32", "Crypt32", "Ole32", "Shell32", "Winhttp"].map { .linkedLibrary($0) }),
-    .target(name: "CXlessWindowsTestSupport", path: "Tests/CXlessWindowsTestSupport", linkerSettings: ["Advapi32", "Ws2_32"].map { .linkedLibrary($0) }),
+    .target(name: "CXlessWindowsTestSupport", path: "Tests/CXlessWindowsTestSupport", linkerSettings: ["Advapi32", "Shell32", "Ws2_32"].map { .linkedLibrary($0) }),
     // What the tests on Windows start as a program of its own.
     .executableTarget(name: "XlessWindowsProbe", dependencies: ["XlessCore", "XlessVault", "CXlessWindowsTestSupport"], path: "Tests/XlessWindowsProbe"),
 ]

@@ -29,6 +29,9 @@ unsigned long xless_test_load(const wchar_t *name);
 /// Ends this process as a program error does: "fault" (a read of nothing) or "abort".
 void xless_test_crash(const char *how);
 
+/// What CommandLineToArgvW (Shell32) makes of `line`: its words into `out`, each ended by a NUL. The number of words, or 0.
+size_t xless_test_split_command_line(const wchar_t *line, wchar_t *out, size_t length);
+
 /// Sockets of a server on 127.0.0.1, at a free port; -1 where something fails.
 intptr_t xless_test_listen(uint16_t *port);
 intptr_t xless_test_accept(intptr_t listener);
