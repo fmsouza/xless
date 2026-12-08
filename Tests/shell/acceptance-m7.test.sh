@@ -53,9 +53,10 @@ case "$1 ${2:-}" in
     [[ "${XLESS_LIVE_APPLE:-}" == 1 ]] || { echo "[account] live-check needs XLESS_LIVE_APPLE=1" >&2; exit 20; }
     echo "ok    api  GET /v1/apps  1 app"
     # (with --app: the app, its name and its ID, as live-check prints them)
-    [[ " $* " != *" --app com.realapp.secret "* ]] || echo "ok    api  the app com.realapp.secret  Real App Name (6700000001)"; [[ ! -e "$S/session" ]] || echo "ok    web  GET /olympus/v1/session  provider 424242421, publicProviderId present, 1 provider(s)"; [[ "${STUB_LIVE_FAIL:-0}" == 0 ]] || { echo "FAIL  api  GET /v1/devices  bad"; leak; exit 1; }
+    [[ " $* " != *" --app com.realapp.secret "* ]] || printf '%s\n' "ok    api  the app com.realapp.secret  Real Store Name (6700000001)" "ok    web  v1/bundleIds?filter[identifier]  bundle ID PORTAL-0001"; [[ ! -e "$S/session" ]] || echo "ok    web  GET /olympus/v1/session  provider 424242421, publicProviderId present, 1 provider(s)"; [[ "${STUB_LIVE_FAIL:-0}" == 0 ]] || { echo "FAIL  api  GET /v1/devices  bad"; leak; exit 1; }
     [[ "${STUB_NO_REDACT:-0}" == 0 ]] || leak ;;
-  "bundle-ids list") echo '{"data": [{"type": "bundleIds", "id": "B0", "attributes": {"identifier": "com.unannounced.secretapp"}}]}' ;;
+  "bundle-ids list") echo '{"data": [{"type": "bundleIds", "id": "B0", "attributes": {"identifier": "com.unannounced.secretapp"}}, {"type": "bundleIds", "id": "PORTAL-0001", "attributes": {"identifier": "com.realapp.secret", "name": "Real Portal Name"}}]}' ;;
+  "apps show") echo '{"data": {"type": "apps", "id": "6700000001", "attributes": {"name": "Real Store Name", "sku": "REALSKU42", "bundleId": "com.realapp.secret"}}, "appInfos": [{"id": "INFO-0001"}], "appStoreVersions": [{"id": "VERSION-0001"}]}' ;;
   "certs list"|"profiles list"|"keys list")
     [[ " $* " != *" --verbose "* ]] || { trace; exit 0; }
     kind="$1"; if [[ -e "$S/provisioned" ]]; then echo "{\"data\": [{\"id\": \"OLD-$kind\"}, {\"id\": \"NEW-$kind\"}]}"; else echo "{\"data\": [{\"id\": \"OLD-$kind\"}]}"; fi ;;
@@ -86,6 +87,7 @@ case "$1 ${2:-}" in
     [[ " $* " =~ \ --build\ 1\.0\+[0-9]+\  ]] || { echo "[account] the pre-flight failed: version 1.0 has no build" >&2; exit 21; }
     if [[ " $* " == *" --dry-run "* ]]; then echo "pre-flight passed"; else touch "$S/submitted"; echo "submitted"; fi ;;
   "release status")
+    [[ "${STUB_STATUS_FAIL:-0}" == 0 ]] || { echo "[account] com.realapp.secret has no App Store version 2.4" >&2; exit 20; }
     st="$(cat "$S/review" 2>/dev/null || echo WAITING_FOR_REVIEW)"
     [[ "$st" != PENDING_DEVELOPER_RELEASE && "$st" != READY_FOR_SALE ]] || touch "$S/approved"
     # the app of --dir: its bundle ID and name (App Store Connect's IDs are the stub's own)
@@ -126,7 +128,17 @@ case "$1" in
   *) echo "stub docker: $*" >&2; exit 99 ;;
 esac
 STUB
-printf '#!/bin/sh\necho "No coredumps found."\n' > "$t/bin/coredumpctl"
+# STUB_COREDUMP: a core dump since the run started: another program's (other) or xless's (xless)
+cat > "$t/bin/coredumpctl" <<'STUB'
+#!/bin/sh
+case "${STUB_COREDUMP:-}" in
+  other) printf '%s\n' "TIME                          PID  UID  GID SIG     COREFILE EXE                         SIZE" \
+           "Mon 2026-12-07 10:00:00 UTC  4242 1000 1000 SIGSEGV present  /opt/otherclient/bin/editor  12M" ;;
+  xless) printf '%s\n' "TIME                          PID  UID  GID SIG     COREFILE EXE                         SIZE" \
+           "Mon 2026-12-07 10:00:00 UTC  4243 1000 1000 SIGSEGV present  /usr/local/bin/xless  9M" ;;
+  *) echo "No coredumps found." ;;
+esac
+STUB
 # STUB_KEYRING: a key xless left in the kernel keyring: the store's (vault) or the Apple ID session's (session)
 cat > "$t/bin/keyctl" <<'STUB'
 #!/bin/sh
@@ -169,6 +181,7 @@ kit() {   # NAME ARGS…: runs the kit in scenario NAME (its own state, stub acc
     XLESS_M7_RECORD="$t/$name/record.md" XLESS_M7_HUMAN=auto XLESS_M7_TEAM=ZZZZZ99999 "${cfg[@]}" \
     ${XLESS_M7_APP_VERSION:+XLESS_M7_APP_VERSION=$XLESS_M7_APP_VERSION} XLESS_M7_PUBLISH_POLL=0 \
     STUB_PUBLISH_NOOP="${STUB_PUBLISH_NOOP:-0}" STUB_PUBLISH_LAG="${STUB_PUBLISH_LAG:-0}" ${STUB_KEYRING:+STUB_KEYRING=$STUB_KEYRING} \
+    STUB_STATUS_FAIL="${STUB_STATUS_FAIL:-0}" ${STUB_COREDUMP:+STUB_COREDUMP=$STUB_COREDUMP} ${M7_DIR:+XLESS_M7_DIR=$M7_DIR} \
     STUB_LOGIN_FAIL="${STUB_LOGIN_FAIL:-0}" STUB_SAVED_SESSION="${STUB_SAVED_SESSION:-0}" STUB_LEAK_ENV="${STUB_LEAK_ENV:-0}" STUB_LEAK_TRACE="${STUB_LEAK_TRACE:-0}" STUB_LIVE_FAIL="${STUB_LIVE_FAIL:-0}" \
     STUB_NO_REDACT="${STUB_NO_REDACT:-0}" STUB_LEAK_DOCKER="${STUB_LEAK_DOCKER:-0}" STUB_SIGNING_KEY="${STUB_SIGNING_KEY:-}" STUB_RUN_FAIL_ONCE="${STUB_RUN_FAIL_ONCE:-0}" STUB_ODD_VOLUME_ONCE="${STUB_ODD_VOLUME_ONCE:-0}" \
     ${DEVICE:+XLESS_M7_DEVICE_UDID=$DEVICE} ${DOCKER_CONTEXT:+DOCKER_CONTEXT=$DOCKER_CONTEXT} \
@@ -376,7 +389,8 @@ MINIMAL=1 kit realsetup --real-app "$ra" --run "$t/realsetup/home/realproj" --dr
 [[ $code == 0 ]] || fail "--real-app --dry-run: exit $code: $(cat "$t/realsetup/err")"
 for w in 'xless release status' 'xless release publish' '--to package' 'xless secrets lock' 'xless auth logout'; do
   grep -qF -- "$w" "$t/realsetup/out" || fail "--real-app --dry-run does not list '$w'"; done
-! grep -q 'release submit\|provision' "$t/realsetup/out" || fail "--real-app --dry-run lists a write it never does"
+! grep -E -q 'release submit|provision (plan|apply)|api-key create|testers add' "$t/realsetup/out" || fail "--real-app --dry-run lists a write it never does"
+grep -qF -- '--to package --no-provisioning-updates' "$t/realsetup/out" || fail "--real-app --dry-run: the build may change the account"
 [[ ! -s "$t/realsetup/stub/log" ]] || fail "--dry-run ran xless: $(cat "$t/realsetup/stub/log")"
 MINIMAL=1 kit realsetup --real-app "$ra" --status
 { [[ $code == 0 ]] && [[ "$(grep -c '^ *[0-9]\. ' "$t/realsetup/out")" == 4 ]] && grep -q '^ 6\. ' "$t/realsetup/out" && ! grep -q '^ 5\. ' "$t/realsetup/out"; } \
@@ -386,7 +400,8 @@ MINIMAL=1 kit realsetup --real-app "$ra" --status
 clean_real_record() {   # NAME: clean_record, plus the real app's identity and paths; the kit's record left alone
   clean_record "$1"
   local r="$t/$1/record.md" w
-  for w in com.realapp.secret "Real App Name" RealAppProduct 6700000001 VERSION-0001 BUILD-0001 SUB-0001 ITEM-0001 realproj; do
+  for w in com.realapp.secret "Real App Name" "Real Store Name" REALSKU42 "Real Portal Name" PORTAL-0001 INFO-0001 RealAppProduct \
+           6700000001 VERSION-0001 BUILD-0001 SUB-0001 ITEM-0001 realproj realapp.yml realsrc otherclient; do
     ! grep -qF -- "$w" "$r" || fail "$1: the real-app record shows '$w': $(grep -nF -- "$w" "$r" | head -3)"; done
   grep -q '^not run yet$' "$r" || fail "$1: the kit's record was touched"
 }
@@ -413,9 +428,22 @@ grep -q '^| 6 | .* | \*\*PASS\*\* — approved (Pending Developer Release), then
 grep -q 'Processes watched during the run' <(sed -n '/^### 6\./,/^### 7\./p' "$t/real/record.md") || fail "the processes of step 6 were not watched"
 clean_real_record real
 # --contract alone reads the app too, its IDs hidden as well.
-real_app_fixture rcontract; MINIMAL=1 kit rcontract --real-app "$t/rcontract/home/realproj/appstore" --contract
+real_app_fixture rcontract; rm "$t"/rcontract/home/realproj/appstore/*/name.txt   # (an existing locale may have none)
+MINIMAL=1 kit rcontract --real-app "$t/rcontract/home/realproj/appstore" --contract
 { [[ $code == 0 ]] && grep -q '^live-check .*--app com.realapp.secret' "$t/rcontract/stub/log"; } || fail "--real-app --contract: exit $code"
 clean_real_record rcontract
+{ grep -q 'the app <redacted>  <redacted> (<redacted>)' "$t/rcontract/record.md" && grep -q 'bundle ID <redacted>' "$t/rcontract/record.md"; } \
+  || fail "the app's name or IDs, as App Store Connect has them: $(grep -n 'the app \|bundle ID' "$t/rcontract/record.md")"
+# A version release status cannot read (app.yml names the next one, or Apple did not answer): stops before anything is
+# recorded, since the app's IDs could not be learnt to be hidden.
+real_app_fixture rstatus; STUB_STATUS_FAIL=1 MINIMAL=1 kit rstatus --real-app "$t/rstatus/home/realproj/appstore"
+{ [[ $code == 2 ]] && grep -q 'XLESS_M7_APP_VERSION' "$t/rstatus/err" && grep -q 'has no App Store version 2.4' "$t/rstatus/err"; } \
+  || fail "an unreadable version went on: exit $code: $(tail -3 "$t/rstatus/err")"
+{ [[ $(calls rstatus '^live-check') == 0 ]] && grep -q '^no real app yet$' "$t/rstatus/record.md"; } || fail "an unreadable version recorded something"
+# An XLESS_M7_DIR set for the kit is not the real app's state: --real-app keeps its own next to it.
+M7_DIR="$t/main/state" MINIMAL=1 kit rdir --real-app "$t/realsetup/home/realproj/appstore"
+{ [[ $code == 75 ]] && [[ -f "$t/main/state-real-app/state" ]] && grep -q '^| 6 | .* | \*\*PENDING\*\*' "$t/rdir/record.md"; } \
+  || fail "--real-app with the kit's XLESS_M7_DIR: exit $code: $(grep '^| 6 |' "$t/rdir/record.md")"
 # Never submitted: fails, telling how to submit, and submits nothing.
 real_app_fixture real2; echo PREPARE_FOR_SUBMISSION > "$t/real2/stub/review"
 MINIMAL=1 kit real2 --real-app "$t/real2/home/realproj/appstore"
@@ -435,7 +463,7 @@ STUB_PUBLISH_LAG=1 MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appsto
 [[ $code == 1 ]] || fail "a publish whose state did not move yet: exit $code"
 echo READY_FOR_SALE > "$t/real6/stub/review"
 MINIMAL=1 kit real6 --real-app "$t/real6/home/realproj/appstore"
-grep -q '^| 6 | .* | \*\*PASS\*\*' "$t/real6/record.md" || fail "a publish whose state moved later: $(grep '^| 6 |' "$t/real6/record.md")"
+grep -q '^| 6 | .* | \*\*PASS\*\* — .*(READY_FOR_SALE after)' "$t/real6/record.md" || fail "a publish whose state moved later: $(grep '^| 6 |' "$t/real6/record.md")"
 [[ $(calls real6 '^release publish') == 1 ]] || fail "published again after the state moved"
 for i in 7 9; do grep -q "^| $i | .* | \*\*PASS\*\*" "$t/real/record.md" || fail "real step $i: $(grep "^| $i |" "$t/real/record.md")"; done
 [[ $(calls real '^run .*realproj --to package') == 1 ]] || fail "the watched build did not run once with --to package: $(grep '^run' "$t/real/stub/log")"
@@ -445,10 +473,28 @@ grep -q 'nothing held after xless secrets lock, xless auth logout and xless lock
 grep -q 'Processes watched' <(sed -n '/^### 7\./,/^### 9\./p' "$t/real/record.md") || fail "the build of the real-app run was not watched"
 grep -q '^| 7 | .*(vault strings: not checked)' "$t/real/record.md" || fail "a store that is no vault: $(grep '^| 7 |' "$t/real/record.md")"
 grep -q 'From the submission of this version to its release' "$t/real/record.md" || fail "step 9's question is not the real app's"
-grep -q '\$ xless run <project> --to package' "$t/real/record.md" || fail "the build's command is not recorded with <project>: $(grep -n 'xless run' "$t/real/record.md")"
+grep -q '\$ xless run <project> --to package --no-provisioning-updates' "$t/real/record.md" || fail "the build's command is not recorded with <project>: $(grep -n 'xless run' "$t/real/record.md")"
+[[ $(calls real '^run .* --to package --no-provisioning-updates') == 1 ]] || fail "the build may change the account (no --no-provisioning-updates)"
+! grep -q 'packaged' "$t/real/record.md" || fail "the build's output (it names the app's sources) was recorded"
+grep -q "packaged" "$t/real/err" || fail "the build's output is not shown on the terminal"
 clean_real_record real
 MINIMAL=1 kit real --real-app "$ra"
 [[ $code == 0 && $(calls real '^run ') == 1 ]] || fail "a run after everything is done: exit $code, $(calls real '^run ') build(s)"
+# --run with an overlay: run with --config; neither its name nor its source is recorded.
+real_app_fixture rover; echo PENDING_DEVELOPER_RELEASE > "$t/rover/stub/review"
+printf 'type: react-native\nsource: ~/realsrc\nbundleID: com.realapp.secret\nteamID: ZZZZZ99999\nproduct: RealAppProduct\n' > "$t/rover/home/realproj/realapp.yml"
+MINIMAL=1 kit rover --real-app "$t/rover/home/realproj/appstore" --run "$t/rover/home/realproj/realapp.yml"
+[[ $code == 0 && $(calls rover '^run --config .*realproj/realapp.yml --to package') == 1 ]] || fail "--run <overlay>: exit $code: $(grep '^run' "$t/rover/stub/log")"
+grep -q '\$ xless run --config <overlay> --to package' "$t/rover/record.md" || fail "the overlay's command: $(grep -n 'xless run' "$t/rover/record.md")"
+clean_real_record rover
+# A core dump of another program since the run started is counted, not recorded; one of xless fails step 7.
+real_app_fixture rdump; echo PENDING_DEVELOPER_RELEASE > "$t/rdump/stub/review"
+STUB_COREDUMP=other MINIMAL=1 kit rdump --real-app "$t/rdump/home/realproj/appstore"
+{ [[ $code == 0 ]] && grep -q '1 core dump(s) of other programs' "$t/rdump/record.md"; } || fail "another program's core dump: exit $code: $(grep -n 'core dump' "$t/rdump/record.md")"
+clean_real_record rdump
+real_app_fixture rdumpx; echo PENDING_DEVELOPER_RELEASE > "$t/rdumpx/stub/review"
+STUB_COREDUMP=xless MINIMAL=1 kit rdumpx --real-app "$t/rdumpx/home/realproj/appstore"
+{ [[ $code == 1 ]] && grep -q 'SIGSEGV .*xless' "$t/rdumpx/record.md"; } || fail "a core dump of xless passed: exit $code"
 # A secret in the build's environment, a key file in the project, a store or session key left in the keyring: each fails
 # step 7.
 real_app_fixture rleak; echo PENDING_DEVELOPER_RELEASE > "$t/rleak/stub/review"

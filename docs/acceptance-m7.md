@@ -104,18 +104,22 @@ scripts/acceptance-m7.sh --real-app <app>/appstore --run <app>    # or --run <ap
 Run it again after each stop: exit code 75 while the version is in review (or give `--wait`), 76 when Apple rejected it
 (fix it, resubmit with `--release manual`, run it again). `--status`, `--dry-run` and `--contract` work as above, with
 `--real-app <dir>` given each time; `--run` is kept from the first run that gives it. Its state is
-`~/.local/state/xless-m7-real-app`, apart from the kit's.
+`~/.local/state/xless-m7-real-app` (`$XLESS_M7_DIR-real-app` when `XLESS_M7_DIR` is set), never the kit's; it refuses
+another app's directory. Before anything is recorded it reads the app's identity, unrecorded (`xless release status`,
+`xless apps show`, `xless bundle-ids list`), to hide it; when `release status` cannot read the version (an `app.yml`
+that already names the next one: set `XLESS_M7_APP_VERSION`), it stops there with exit code 2 and records nothing.
 
 | Step | What the script runs | Where a person is needed |
 |---|---|---|
 | 0 | `XLESS_LIVE_APPLE=1 xless live-check --app <the app>`: the app's reads, its review submission among them | The store's passphrase (once, at the start: the app's IDs are read first, to be hidden), and the sign-in when no session is kept |
 | 6 | `xless release status --json` until *Pending Developer Release*, then `xless release publish --json`; the version's state afterwards must be a released one. A version already released when the script first looks is `SKIPPED` (publish not checked). The processes of the step are watched | Waiting for App Review |
-| 7 | As the kit's step 7, with the processes of step 6 and of `xless run <app> --to package` watched: that build signs and packages with the store and uploads nothing (Apple takes no build of an approved version). Then `xless secrets lock`, `xless auth logout` and `xless lock`, each followed by a look at what `xless auth status` and the kernel keyring still hold. A store that is not the vault (moved by `xless secrets migrate`) is noted, its `strings` not run. Key files outside the app's project are counted in the record and listed on the terminal only | A sign-in, only if none was traced before |
+| 7 | As the kit's step 7, with the processes of step 6 and of `xless run <app> --to package --no-provisioning-updates` watched: that build signs and packages with the store, uploads nothing (Apple takes no build of an approved version) and changes nothing on the account; its output, which names the app's sources, stays on the terminal. Then `xless secrets lock`, `xless auth logout` and `xless lock`, each followed by a look at what `xless auth status` and the kernel keyring still hold. A store that is not the vault (moved by `xless secrets migrate`) is noted, its `strings` not run. Key files outside the app's project, and core dumps of other programs than xless (only xless's fail the step), are counted in the record and listed on the terminal only | A sign-in, only if none was traced before |
 | 9 | — | The answer: from the submission to the release, was a portal opened in a browser? |
 
-**What it never records**, on top of what the kit hides: the app's bundle ID, its App Store names, its product names
-and every App Store Connect ID `xless release status` shows for it (app, version, build, submission); its paths are
-shown as `<appstore>` and `<project>`. The record goes [between its own markers](#record-of-the-real-app), at the end of
+**What it never records**, on top of what the kit hides: the app's bundle ID, its App Store names (`name.txt` and App
+Store Connect's), its SKU, its product names, the ID and name of its bundle ID in the developer portal, and every App
+Store Connect ID of it (app, app info, version, build, submission); its paths are shown as `<appstore>`, `<project>` and
+`<overlay>`. The record goes [between its own markers](#record-of-the-real-app), at the end of
 this page; the kit's record above is left alone. Read it before committing it, tick #181's boxes and those of
 [research/m7-live-checklist.md](research/m7-live-checklist.md) it answers.
 

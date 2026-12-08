@@ -36,10 +36,12 @@
 #   XLESS_M7_COMPANY         the seller name, when this is the team's first app (provision --company-name)
 #   XLESS_M7_DEVICE_UDID, XLESS_M7_DEVICE_NAME   optional: a device to register (and disable in --cleanup)
 #   XLESS_M7_DIR             the state and the app's copy (default: ${XDG_STATE_HOME:-~/.local/state}/xless-m7;
-#                            with --real-app: .../xless-m7-real-app)
+#                            with --real-app: .../xless-m7-real-app, or $XLESS_M7_DIR-real-app: never the kit's own)
 #   XLESS_M7_RECORD          the record (default: docs/acceptance-m7.md of this checkout)
 #   XLESS                    the xless to run (default: xless on PATH: the release candidate)
 #   XLESS_M7_POLL            seconds between App Review checks with --wait (default 1800)
+#   XLESS_M7_PUBLISH_POLL    seconds between the checks that the version is released after xless release publish
+#                            (default 10; six checks)
 #   XLESS_M7_HUMAN=auto      answer every pause by itself (only for Tests/shell/acceptance-m7.test.sh)
 set -euo pipefail
 export LC_ALL=C
@@ -91,7 +93,8 @@ if [[ $REAL == 1 ]]; then
   if [[ -d "$RUN_TARGET" ]]; then RUN_TARGET="$(cd "$RUN_TARGET" && pwd)"
   elif [[ -f "$RUN_TARGET" ]]; then RUN_TARGET="$(cd "$(dirname "$RUN_TARGET")" && pwd)/$(basename "$RUN_TARGET")"
   elif [[ -n "$RUN_TARGET" ]]; then die "--run $RUN_TARGET is neither a project directory nor an overlay file"; fi
-  DIR="${XLESS_M7_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/xless-m7-real-app}"
+  # never the kit's state, even when XLESS_M7_DIR is set for the kit: its steps are done, and would be taken for these
+  if [[ -n "${XLESS_M7_DIR:-}" ]]; then DIR="${XLESS_M7_DIR%/}-real-app"; else DIR="${XDG_STATE_HOME:-$HOME/.local/state}/xless-m7-real-app"; fi
   BEGIN_MARK='<!-- acceptance-m7:real-app:begin -->'
   END_MARK='<!-- acceptance-m7:real-app:end -->'
   ORDER="0 6 7 9"
@@ -162,6 +165,7 @@ tidy_setup() {
   if [[ $REAL == 1 ]]; then
     if [[ -d "$RUN_TARGET" ]]; then project="$RUN_TARGET"; elif [[ -n "$RUN_TARGET" ]]; then project="$(dirname "$RUN_TARGET")"; else project="$(dirname "$REAL_DIR")"; fi
     pairs+=("$REAL_DIR" "<appstore>")
+    [[ ! -f "$RUN_TARGET" ]] || pairs+=("$RUN_TARGET" "<overlay>")
     [[ "$project" == "$HOME" || "$project" == / ]] || pairs+=("$project" "<project>")
   fi
   TIDY=()
@@ -219,6 +223,16 @@ record() {
   return "$rc"
 }
 xl() { record "$XLESS" "$@"; }
+# Like xl, but the output goes to the terminal only: the record has the command and its exit code.
+xl_terminal() {
+  local shown rc=0
+  shown="xless $(printf '%q ' "$@")"; shown="${shown% }"
+  say "$shown"
+  { printf '\n```console\n$ '; printf '%s\n' "$shown"; } | redact >> "$(frag)"
+  "$XLESS" "$@" >&2 || rc=$?
+  printf '(output on the terminal only)\n(exit %s)\n```\n' "$rc" >> "$(frag)"
+  return "$rc"
+}
 
 # Like xl, and keeps the command's standard output (JSON of IDs and states, no secret) in the file $1.
 xl_keep() {
@@ -744,14 +758,17 @@ release_state() {   # prints the version state, or nothing (not recorded: the ca
 
 # --real-app: every App Store Connect ID of the app in FILE (JSON: the values of the keys id, ...ID and ...Id) is kept as
 # state rid.N and hidden from then on (the record is rendered again with them hidden, so the earlier parts too).
-learn_ids() {   # FILE
+learn_values() {   # values on standard input, one per line: kept as rid.N (once each) and hidden
   local v n
   while IFS= read -r v; do
-    [[ ${#v} -ge 3 ]] || continue
+    [[ ${#v} -ge 3 && "$v" != *=* ]] || continue
     awk -F= -v v="$v" 'index($1, "rid.") == 1 && substr($0, length($1) + 2) == v { found = 1 } END { exit !found }' "$STATE" && continue
     n="$(grep -c '^rid\.' "$STATE" || true)"
     state_set "rid.$n" "$v"; hide "$v"
-  done < <(python3 -I -c '
+  done
+}
+learn_ids() {   # FILE
+  learn_values < <(python3 -I -c '
 import json, sys
 def walk(x):
     if isinstance(x, dict):
@@ -766,6 +783,45 @@ try:
     walk(json.load(open(sys.argv[1])))
 except Exception:
     pass' "$1")
+}
+
+# --real-app: the app's identity as App Store Connect and the developer portal have it, learnt (rid.N) and hidden before
+# anything is recorded: every ID of xless release status (app, version, build, submission), of xless apps show (the app's
+# name and SKU in App Store Connect, its app infos and versions) and of the portal's bundle ID resource (its ID and name).
+# A release status that cannot read the version (app.yml names the next one, or Apple did not answer) stops here: the IDs
+# would not be hidden.
+learn_app() {
+  local out="$DIR/tmp.learn.json" err="$DIR/tmp.learn.err" what
+  for what in release apps bundles; do
+    case "$what" in
+      release) "$XLESS" release status "${REL[@]}" --json > "$out" 2> "$err" || true ;;
+      apps) "$XLESS" apps show "$BUNDLE" --team "$TEAM" --json > "$out" 2> "$err" || true ;;
+      bundles) "$XLESS" bundle-ids list --team "$TEAM" --json > "$out" 2> "$err" || true ;;
+    esac
+    if ! python3 -I -c '
+import json, sys
+what, bundle = sys.argv[2], sys.argv[3]
+d = json.load(open(sys.argv[1]))
+if what == "release":
+    ok = bool(d.get("appID"))
+elif what == "apps":
+    ok = bool(d["data"].get("id"))
+else:
+    ok = any(isinstance(b, dict) and b.get("attributes", {}).get("identifier") == bundle for b in d.get("data", []))
+sys.exit(0 if ok else 1)' "$out" "$what" "$BUNDLE" 2>/dev/null; then
+      tail -n 5 "$err" >&2; rm -f "$out" "$err"
+      case "$what" in
+        release) die "xless release status could not read the version of $REAL_DIR (above): if app.yml names the next version, set XLESS_M7_APP_VERSION to the one in App Review; nothing was recorded" ;;
+        *) die "the app $BUNDLE could not be read (xless $([[ $what == apps ]] && echo apps show || echo bundle-ids list), above): its name and IDs would not be hidden; nothing was recorded" ;;
+      esac
+    fi
+    case "$what" in
+      release|apps) learn_ids "$out" ;;
+      bundles) learn_values < <(json "$out" "[v for b in d.get('data', []) if b.get('attributes', {}).get('identifier') == '$BUNDLE' for v in (b.get('id'), b['attributes'].get('name')) if v]") ;;
+    esac
+    [[ $what != apps ]] || learn_values < <(json "$out" '[v for v in (d["data"].get("attributes", {}).get("name"), d["data"].get("attributes", {}).get("sku")) if v]')
+  done
+  rm -f "$out" "$err"
 }
 
 # xless release publish, checked: its answer says released (or unchanged), and the version's state then is one of a
@@ -822,7 +878,7 @@ step6() {
           result 6 SKIPPED "already released before the kit looked ($st): xless release publish not checked"
           return 0
         fi
-        [[ -n "$(state_get publish_state)" ]] || state_set publish_state "$st"
+        case "$(state_get publish_state)" in PROCESSING_FOR_DISTRIBUTION|READY_FOR_DISTRIBUTION|READY_FOR_SALE) ;; *) state_set publish_state "$st" ;; esac
         state_set published 1; break ;;
       PREPARE_FOR_SUBMISSION|READY_FOR_REVIEW)
         if [[ $REAL == 1 ]]; then
@@ -903,10 +959,11 @@ step7() {
       local run_args=("$RUN_TARGET"); [[ -d "$RUN_TARGET" ]] || run_args=(--config "$RUN_TARGET")
       unlock_store
       start_watch "$DIR/watch.7"
-      set +e; XLESS_BUILD_NUMBER="$(next_build)" xl run "${run_args[@]}" --to package; rc=$?; set -e
+      # (changing nothing on the account; its output names the app's sources: shown on the terminal, not recorded)
+      set +e; XLESS_BUILD_NUMBER="$(next_build)" xl_terminal run "${run_args[@]}" --to package --no-provisioning-updates; rc=$?; set -e
       stop_watch
       watch_summary "$DIR/watch.7" || true
-      [[ $rc == 0 ]] || { result 7 FAIL "xless run ${run_args[*]} --to package exited with $rc (run the script again)"; return 1; }
+      [[ $rc == 0 ]] || { result 7 FAIL "xless run $(printf '%s' "${run_args[*]}" | tidy_paths) --to package exited with $rc (its output is on the terminal; run the script again)"; return 1; }
       state_set watch.run "$(grep -c '^FOUND ' "$DIR/watch.7" || true)"
     fi
     if [[ -n "$(state_get watch.run)" ]]; then
@@ -923,7 +980,18 @@ step7() {
   # 4. core dumps since the run started
   if command -v coredumpctl >/dev/null 2>&1; then
     found="$(coredumpctl list --no-pager --since "$(state_get started_local)" 2>&1 | grep -v -i -E 'no coredumps found|^$' || true)"
-    if [[ -n "$found" ]]; then record coredumpctl list --no-pager --since "$(state_get started_local)" || true; ok=0; else note "coredumpctl: no core dump since the run started."; fi
+    if [[ -z "$found" ]]; then note "coredumpctl: no core dump since the run started."
+    elif [[ $REAL == 1 ]]; then
+      # a machine in daily use, for the days of App Review: only xless's own dumps count; the others (their programs and
+      # paths are not the record's) are counted, and listed on the terminal
+      local mine others
+      mine="$(printf '%s\n' "$found" | grep -v '^TIME ' | grep -i xless || true)"
+      others="$(printf '%s\n' "$found" | grep -v '^TIME ' | grep -c -v -i xless || true)"
+      say "coredumpctl list --since $(state_get started_local):"; printf '%s\n' "$found" >&2
+      if [[ -n "$mine" ]]; then note "Core dumps of xless since the run started:"; printf '%s\n' "$mine" | redact >> "$(frag)"; ok=0
+      else note "coredumpctl: no core dump of xless since the run started."; fi
+      [[ "$others" == 0 ]] || note "coredumpctl: $others core dump(s) of other programs since the run started (listed on the terminal, not recorded)."
+    else record coredumpctl list --no-pager --since "$(state_get started_local)" || true; ok=0; fi
   else
     note "coredumpctl is not installed; kernel.core_pattern is $(cat /proc/sys/kernel/core_pattern 2>/dev/null || echo '?')."
   fi
@@ -1069,26 +1137,29 @@ cleanup() {
 
 # ---- the plan, for --dry-run ----------------------------------------------------------------------------------------
 dry_run_real() {
-  local build="xless run <project> --to package (with --run <project> or --run <overlay.yml>)"
-  [[ -z "$RUN_TARGET" ]] || build="xless run $RUN_TARGET --to package"
+  local build="xless run <project> --to package --no-provisioning-updates (with --run <project> or --run <overlay.yml>)"
+  [[ -z "$RUN_TARGET" ]] || build="xless run $RUN_TARGET --to package --no-provisioning-updates"
   cat <<EOF
 The M7 checks on a real app (#181), as this script would run them (nothing is run now). The version of $REAL_DIR
 must already be in App Review, submitted beforehand by you with --release manual (auto or a date never waits for
 xless release publish): this mode submits nothing, and creates or removes nothing on the account.
 
+ -. xless release status --json, xless apps show --json, xless bundle-ids list --json: the app's identity, to hide
+    it (not recorded; a version release status cannot read stops the run, exit 2, before anything is recorded)
  0. XLESS_LIVE_APPLE=1 xless live-check --team <team> --app <the app's bundle ID>     (a FAIL stops the run)
     (after: xless auth login --keep 30m --verbose, its trace scanned; only when no session is kept)
  6. xless release status --json until Pending Developer Release (exit 75: in review, run again later; 76: rejected);
     xless release publish --json (on Pending Developer Release only), then xless release status: released;
     a version released before the kit looked is SKIPPED (publish not checked); the processes of the step are watched
  7. key files under \$HOME; strings on the store (when it is the vault); process environments of step 6 and of
-    $build: signs and packages with the store, uploads nothing;
+    $build: signs and packages with the store, uploads nothing,
+    changes nothing on the account (its output on the terminal only);
     coredumpctl; the --verbose traces;
     xless secrets lock, xless auth logout, xless lock: what xless auth status and the keyring hold after each
  9. QUESTION: from the submission of this version to its release, was a portal opened in a browser?
 
-Hidden in the record, besides the kit's: the app's bundle ID, App Store names, product names and App Store Connect IDs;
-its paths are shown as <appstore> and <project>.
+Hidden in the record, besides the kit's: the app's bundle ID, App Store names, SKU, product names, portal bundle ID and
+App Store Connect IDs; its paths are shown as <appstore>, <project> and <overlay>.
 The record goes to $RECORD (between its real-app markers), the state to $STATE.
 EOF
 }
@@ -1159,9 +1230,10 @@ TEAM="$(setting team XLESS_M7_TEAM)"
 need XLESS_M7_TEAM "$TEAM"
 [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || die "XLESS_M7_TEAM=$TEAM is not a 10-character team ID"
 if [[ $REAL == 1 ]]; then
-  # The directory is given on every run; the state keeps it to tell when another one is given, and keeps --run.
+  # The directory is given on every run; the state keeps it to refuse another one, and keeps --run.
+  [[ -z "$(state_get cfg.bundle)" ]] || die "$DIR is the state of a kit run, not of --real-app: set XLESS_M7_DIR to another directory"
   prev="$(state_get cfg.appstore)"
-  [[ -z "$prev" || "$prev" == "$REAL_DIR" ]] || say "note: this run's state was made with --real-app $prev, not $REAL_DIR (remove $DIR to start over)"
+  [[ -z "$prev" || "$prev" == "$REAL_DIR" ]] || die "$DIR is the state of --real-app $prev, not of $REAL_DIR: remove $DIR to start over"
   state_set cfg.appstore "$REAL_DIR"
   if [[ -n "$RUN_TARGET" ]]; then state_set cfg.run "$RUN_TARGET"; else RUN_TARGET="$(state_get cfg.run)"; fi
   APP_VERSION="$(setting app_version XLESS_M7_APP_VERSION)"
@@ -1170,7 +1242,9 @@ if [[ $REAL == 1 ]]; then
   NAME="" SKU="" COMPANY="" TESTER="" UDID="" DEVICE_NAME="" M7_FIRST="" M7_LAST="" M7_PHONE="" M7_EMAIL=""
   # The app's identity: its bundle ID, its App Store names, its product names (xless.yml or the overlay).
   hide "$BUNDLE"
-  for f in "$REAL_DIR"/*/name.txt; do [[ ! -f "$f" ]] || while IFS= read -r v || [[ -n "$v" ]]; do hide "$v"; done < "$f"; done
+  for f in "$REAL_DIR"/*/name.txt; do
+    [[ ! -f "$f" ]] || while IFS= read -r v || [[ -n "$v" ]]; do v="${v%$'\r'}"; v="${v#"${v%%[![:space:]]*}"}"; hide "${v%"${v##*[![:space:]]}"}"; done < "$f"
+  done
   project_yml="$(dirname "$REAL_DIR")/xless.yml"
   if [[ -f "$RUN_TARGET" ]]; then project_yml="$RUN_TARGET"; elif [[ -d "$RUN_TARGET" ]]; then project_yml="$RUN_TARGET/xless.yml"; fi
   if [[ -f "$project_yml" ]]; then
@@ -1202,8 +1276,9 @@ hide_learnt
 BASELINE_SECRETS="$(secret_env_names | tr '\n' ' ')"
 
 if [[ $REAL == 1 ]]; then
-  # The app's IDs, before anything prints them (step 0 does): learnt from a release status that is not recorded.
-  STEP=0; unlock_store; release_state > /dev/null; hide_learnt
+  # The app's identity, before anything prints it (step 0 does), from answers that are not recorded; without it nothing
+  # is recorded at all.
+  STEP=0; unlock_store; learn_app; hide_learnt
 fi
 if [[ "$mode" == cleanup ]]; then cleanup; exit 0; fi
 if [[ "$mode" == contract ]]; then STEP=0; step0 "on its own" sign-in; exit $?; fi
