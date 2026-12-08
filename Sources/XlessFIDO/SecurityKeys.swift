@@ -287,6 +287,7 @@ public struct USBSecurityKeys: SecurityKeySource {
             }
         case FIDOError.hid(0x06): return busy
         case FIDOError.u2f(Authenticator.U2FStatus.wrongData): return .notRegistered
+        case FIDOError.unplugged: return .unplugged
         case FIDOError.io(let why): return SecurityKeyError("lost the security key (\(why))", fix: SecurityKeyError.replug)
         case HIDOpenError.busy: return busy
         case HIDOpenError.permissionDenied(let path): return .permission([path])
@@ -323,13 +324,19 @@ final class OpenedKey {
             throw SecurityKeyError("the security key \(device.name) did not answer", fix: SecurityKeyError.replug)
         }
         authenticator = Authenticator(channel: channel)
-        if channel.supportsCBOR, let info = try? authenticator.info() {
-            self.info = info
-        } else if channel.supportsMSG {
-            info = nil
-        } else {
-            throw SecurityKeyError.unsupported
+        var info: AuthenticatorInfo?
+        if channel.supportsCBOR {
+            do {
+                info = try authenticator.info()
+            } catch let error as FIDOError where error.isChannelBusy {
+                // Another program (a browser waiting for a touch) has the key: it cannot sign now, whatever it speaks.
+                throw error
+            } catch {
+                info = nil // some keys refuse getInfo: tried with U2F, when they speak it
+            }
         }
+        guard info != nil || channel.supportsMSG else { throw SecurityKeyError.unsupported }
+        self.info = info
     }
 
     /// The allow list in pieces the key accepts (its maxCredentialCountInList), without IDs longer than it takes.

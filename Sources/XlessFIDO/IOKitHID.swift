@@ -78,7 +78,7 @@ final class HIDReportQueue: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(Double(milliseconds) / 1000)
         condition.lock(); defer { condition.unlock() }
         while reports.isEmpty {
-            if ended { throw FIDOError.io("the security key was unplugged") }
+            if ended { throw FIDOError.unplugged }
             guard Date() < deadline else { return nil }
             _ = condition.wait(until: deadline)
         }

@@ -15,6 +15,8 @@ public enum FIDOError: Error, Equatable, CustomStringConvertible {
     case malformed(String)
     /// The device could not be read or written (errno).
     case io(String)
+    /// The device went away (pulled out) while xless was talking to it.
+    case unplugged
 
     public var description: String {
         switch self {
@@ -24,8 +26,14 @@ public enum FIDOError: Error, Equatable, CustomStringConvertible {
         case .timeout: return "no answer in time"
         case .malformed(let why): return "an answer that does not follow the protocol (\(why))"
         case .io(let why): return why
+        case .unplugged: return "the security key was unplugged"
         }
     }
+}
+
+extension FIDOError {
+    /// The key answered ERR_CHANNEL_BUSY, as a CTAPHID error frame or as a CTAP2 status: another program is using it.
+    var isChannelBusy: Bool { self == .hid(0x06) || self == .ctap(CTAP2Status.channelBusy) }
 }
 
 /// CTAP2 status codes xless reacts to (CTAP 2.1, section 8.2).
@@ -109,6 +117,7 @@ public struct SecurityKeyError: Error, Equatable, CustomStringConvertible {
         "none of the connected security keys is registered with this Apple ID",
         fix: "plug in a key you added to this Apple ID (Settings > Apple Account > Sign-In & Security on an Apple device), then re-run")
 
+    static let unplugged = SecurityKeyError("the security key was unplugged", fix: "plug it in again, then re-run")
     static let notTouched = SecurityKeyError("the security key was not touched in time", fix: "re-run and touch the key when xless asks")
     static let denied = SecurityKeyError("the security key refused the sign-in", fix: "re-run and approve the sign-in on the key")
     static let pinNotSet = SecurityKeyError(

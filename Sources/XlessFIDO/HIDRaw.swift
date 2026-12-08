@@ -129,14 +129,14 @@ final class HIDRawConnection: HIDConnection {
             }
             if ready == 0 { return nil }
             if poller.revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0 && poller.revents & Int16(POLLIN) == 0 {
-                throw FIDOError.io("the security key was unplugged")
+                throw FIDOError.unplugged
             }
             let n = buffer.withUnsafeMutableBytes { Foundation.read(fd, $0.baseAddress, $0.count) }
             if n < 0 {
                 if errno == EINTR || errno == EAGAIN { continue }
                 throw FIDOError.io("reading from the security key failed: \(String(cString: strerror(errno)))")
             }
-            if n == 0 { throw FIDOError.io("the security key was unplugged") }
+            if n == 0 { throw FIDOError.unplugged }
             return Array(buffer[0..<n])
         }
     }
