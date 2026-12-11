@@ -245,7 +245,7 @@ private let unknownBuild = (404, #"{"errors":[{"status":"404","code":"NOT_FOUND"
     let t = MockTransport([unknownBuild, unknownBuild, (204, "")])
     let slept = Slept()
     // Act
-    let outcome = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    let outcome = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: false), current: [])
     // Assert
     guard case .added = outcome else { Issue.record("expected added"); return }
     #expect(t.requests.map(call) == Array(repeating: "POST /v1/betaGroups/G1/relationships/builds", count: 3))
@@ -259,11 +259,30 @@ private let unknownBuild = (404, #"{"errors":[{"status":"404","code":"NOT_FOUND"
     let slept = Slept()
     // Act / Assert
     await #expect(throws: ASCError.self) {
-        _ = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+        _ = try await testFlight(t, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: false), current: [])
     }
     #expect(t.requests.count == tries && t.steps.isEmpty)
     #expect(slept.all == ASCTestFlight.unknownBuildWaits)
     #expect(ASCTestFlight.unknownBuildWaits.reduce(.zero, +) >= .seconds(5 * 60))
+}
+
+/// A group with automatic distribution gets the build by itself, so a 404 for a build App Store Connect doesn't know yet
+/// is settled like its refusals, at once: on 2026-12-11 the add to such a group answered it for every wait, and the
+/// whole ship failed with the build delivered.
+@Test func anAutomaticGroupThatDoesNotKnowTheBuildIsNotWaitedFor() async throws {
+    // Arrange
+    let there = MockTransport([unknownBuild, (200, tfList([#"{"type":"betaGroups","id":"G1"}"#]))])
+    let notYet = MockTransport([unknownBuild, (200, tfList([]))])
+    let slept = Slept()
+    // Act
+    let settled = try await testFlight(there, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    let outcome = try await testFlight(notYet, slept: slept).addBuild("B1", to: betaGroup("G1", automatic: true), current: [])
+    // Assert
+    guard case .alreadyInGroup = settled else { Issue.record("expected alreadyInGroup"); return }
+    let note = try #require(outcome.note(build: "B1", group: "Beta"))
+    #expect(note.contains("no resource of type 'builds'") && note.contains("automatic distribution"))
+    #expect(slept.all.isEmpty)
+    #expect(notYet.requests.map(call).first == "POST /v1/betaGroups/G1/relationships/builds" && notYet.requests.count == 2)
 }
 
 @Test func aMissingGroupIsTheErrorAtOnce() async throws {
