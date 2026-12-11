@@ -484,23 +484,24 @@ public struct ASCTestFlight: Sendable {
     public static let unknownBuildWaits: [Duration] = [.seconds(15), .seconds(30)] + Array(repeating: .seconds(60), count: 9)
 
     /// Adds the build to the group, unless the group has it. A group with automatic distribution may refuse an add
-    /// (409, 422) of a build it has or gets by itself: that is settled by reading, else it is `.automatic`. Any other
-    /// group's refusal is the error.
+    /// (409, 422) of a build it has or gets by itself, or answer that it knows no such build (404): that is settled by
+    /// reading, else it is `.automatic`, with no wait for the build. Any other group's refusal is the error.
     /// - Parameter current: the groups that have the build (`groupIDs(with:)`), read once for several groups.
     public func addBuild(_ buildID: String, to group: ASCBetaGroup, current: Set<String>) async throws -> BuildAddition {
         if current.contains(group.id) { return .alreadyInGroup }
+        let automatic = group.attributes.hasAccessToAllBuilds == true
         do {
-            try await addRelationshipOnceTheBuildIsKnown(buildID, to: group)
+            try await addRelationshipOnceTheBuildIsKnown(buildID, to: group, waits: automatic ? [] : Self.unknownBuildWaits)
             return .added
-        } catch let e as ASCError where group.attributes.hasAccessToAllBuilds == true && (e.status == 409 || e.status == 422) {
+        } catch let e as ASCError where automatic && (e.status == 409 || e.status == 422 || Self.unknownBuild(e)) {
             if let now = try? await groupIDs(with: buildID), now.contains(group.id) { return .alreadyInGroup }
             return .automatic(e)
         }
     }
 
-    /// Sends the add, again after each of `unknownBuildWaits` while App Store Connect answers that it knows no such build.
-    private func addRelationshipOnceTheBuildIsKnown(_ buildID: String, to group: ASCBetaGroup) async throws {
-        var waits = Self.unknownBuildWaits[...]
+    /// Sends the add, again after each of `waits` while App Store Connect answers that it knows no such build.
+    private func addRelationshipOnceTheBuildIsKnown(_ buildID: String, to group: ASCBetaGroup, waits: [Duration]) async throws {
+        var waits = waits[...]
         while true {
             do {
                 return try await resources.addRelationship("/v1/betaGroups/\(group.id)", "builds", [ASCRef(type: "builds", id: buildID)])
