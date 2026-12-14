@@ -42,7 +42,7 @@ import Testing
         let host = FakeRunHost { host, step in
             guard step.words.contains("ship") else { return (0, "") }
             let lock = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-            return (lock.contains("pid=4242\nstarted=Tue Nov 24 09:00:00 2026\nhost=here\nmark=own mark\nprogram=/own/xless\nmachine=this one\nnamespace=pid:[1]\nwork=")
+            return (lock.contains("pid=4242\nstarted=Tue Nov 24 09:00:00 2026\nhost=here\nmark=own mark\nprogram=/own/xless\nmachine=this one\nnamespace=pid:[1]\ncontainer=this box\nwork=")
                 && lock.contains("\njob=50") && lock.contains("\njobmark=") ? 0 : 1, "")
         }
         #expect(try run(host) == 0)
@@ -186,12 +186,13 @@ import Testing
     /// What is known of the machine that a lock is from, and of the one the new run is on.
     struct Place: Sendable, CustomTestStringConvertible {
         var what: String
-        var name = "here", lines = "", pid: Int32 = 77, isMac = false, machine = "this one", boot = "boot", namespace = "pid:[1]"
+        var name = "here", lines = "", pid: Int32 = 77, isMac = false, machine = "this one", boot = "boot", namespace = "pid:[1]", container = ""
         var testDescription: String { what }
 
         func host() -> FakeRunHost {
             let host = FakeRunHost(isMac: isMac, processes: [78: .init(), 88: .init(started: "then"), 99: .init(started: "Mon Nov 23 10:00:00 2026", command: "xless run", mark: "boot 9", file: "/own/xless")])
             (host.machine, host.boot, host.namespace) = (machine, isMac ? "" : boot, isMac ? "" : namespace)
+            host.container = container
             return host
         }
     }
@@ -212,6 +213,8 @@ import Testing
         Place(what: "this run's own PID", lines: "machine=this one\nnamespace=pid:[1]\nmark=boot 11\n", pid: 4242),
         Place(what: "no ID in the lock"), Place(what: "no ID in the lock, started again since", lines: "mark=before 11\n"),
         Place(what: "no ID of this machine", lines: "machine=this one\nnamespace=pid:[1]\n", machine: ""),
+        // (a container has no ID of the machine but by the system's start, so another one after it was started again)
+        Place(what: "the same container, started again since", lines: "machine=another\nnamespace=pid:[2]\nmark=before 11\ncontainer=box\n", container: "box"),
     ]) func aGoneRunOfThisMachineIsTakenOver(_ place: Place) throws {
         let secrets = try makeSecrets()
         try leave(pid: place.pid, on: place.name, more: "\(place.lines)secrets=\(secrets)\njob=88 then\n")
@@ -231,6 +234,12 @@ import Testing
         Place(what: "the same name, another ID", lines: "machine=another\nnamespace=pid:[1]\nmark=boot 11\n"),
         Place(what: "the same name, another ID and boot", lines: "machine=another\nnamespace=pid:[1]\nmark=before 11\n"),
         Place(what: "a Mac of the same name, another ID", lines: "machine=another\n", isMac: true),
+        Place(what: "the same container, the same boot, another PID namespace", lines: "machine=this one\nnamespace=pid:[2]\nmark=boot 11\ncontainer=box\n", container: "box"),
+        Place(what: "the same container, no boot in the lock", lines: "machine=another\nnamespace=pid:[1]\ncontainer=box\n", container: "box"),
+        Place(what: "the same container, no boot ID to be seen", lines: "machine=another\nnamespace=pid:[1]\nmark=before 11\ncontainer=box\n", boot: "", container: "box"),
+        Place(what: "the same container by another name", name: "there", lines: "machine=another\nnamespace=pid:[1]\nmark=before 11\ncontainer=box\n", container: "box"),
+        Place(what: "another container of the same name, another boot", lines: "machine=another\nnamespace=pid:[1]\nmark=before 11\ncontainer=other\n", container: "box"),
+        Place(what: "no container ID on either side, another boot", lines: "machine=another\nnamespace=pid:[1]\nmark=before 11\ncontainer=\n"),
         Place(what: "another name, no ID in the lock", name: "there"),
         Place(what: "another name, the same boot, no ID in the lock", name: "there", lines: "mark=boot 11\n"),
         Place(what: "another name, no ID of this machine", name: "there", lines: "machine=this one\n", machine: ""),

@@ -152,7 +152,9 @@ with a note that names the pack and its fix.
   by its own ID, of which the lock has a hash: another ID is another machine, whatever its name. So a Mac whose name follows the
   network stays the same one. On Linux copies of a virtual machine may share an ID: a machine whose name changed is the same one
   only until it is started again. A container is known by the system it runs on and its name, and its processes are its own: the
-  lock of a run in another container, or of one that was started again, says nothing to see from here. Of the secrets only a
+  lock of a run in another container says nothing to see from here. A container that was started again with its system (a
+  rebooted CI runner) takes over its own lock where its runtime (Docker, Podman, containerd) shows the container's ID, which it
+  keeps, and it has the same name; a container that was made anew has another ID, and is another one. Of the secrets only a
   directory that nobody else may use is removed, and only while the path that the lock names leads where it did (a link on the way,
   as of a cache moved to another disk, is fine); another one is named, with how to remove it, and left.
 - **Testers.** Internal testers must be App Store Connect users of the team: invite them with
