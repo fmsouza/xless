@@ -89,7 +89,7 @@ func everyKindRoundTripsWithItsMetadataFromAndToEveryBackend(from: MigrateBacken
     }
 }
 
-#if !os(Windows)
+#if !os(Windows) && !XLESS_WINDOWS_TARGETS
 @Test func aValueAHelperCannotCarryIsNotRestoredIntoIt() throws {
     let source = try MigrateStore(.vault), target = try MigrateStore(.helper)
     defer { source.cleanup(); target.cleanup() }

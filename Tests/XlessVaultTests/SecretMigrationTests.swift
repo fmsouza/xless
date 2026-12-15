@@ -12,7 +12,7 @@ enum MigrateBackend: CustomStringConvertible, CaseIterable, Sendable {
     case vault, keychain, windows, secretService, helper
 
     static var available: [MigrateBackend] {
-        #if os(Windows)
+        #if os(Windows) || XLESS_WINDOWS_TARGETS
         [.vault, .keychain, .windows, .secretService]
         #else
         allCases
@@ -60,7 +60,7 @@ final class MigrateStore {
         case .windows:
             temp = try TempStore() // the real store's file, with Windows' DPAPI and Credential Manager in memory
         case .helper:
-            #if os(Windows)
+            #if os(Windows) || XLESS_WINDOWS_TARGETS
             throw VaultError(.unsupportedByBackend, "no helper script on Windows", fix: "-")
             #else
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("xless-migrate-\(UUID().uuidString)")
@@ -232,7 +232,7 @@ func everyPairMovesEveryKindBothWaysWithItsMetadata(from: MigrateBackend) throws
     }
 }
 
-#if !os(Windows)
+#if !os(Windows) && !XLESS_WINDOWS_TARGETS
 @Test func aValueAHelperCannotCarryStaysInTheSource() throws {
     let a = try MigrateStore(.vault), b = try MigrateStore(.helper)
     defer { a.cleanup(); b.cleanup() }

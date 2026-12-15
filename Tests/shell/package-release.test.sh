@@ -79,7 +79,7 @@ bash "$repo/scripts/package-release.sh" --os windows 1.2.3 arm64 "$t/xless" "$t/
 # The modes in a package are the same whatever the umask and the modes of what is copied.
 for u in 000 077; do
   mkdir -p "$t/out$u"; (umask $u; bash "$repo/scripts/package-release.sh" 1.2.3 arm64 "$t/xless" "$t/out$u" >/dev/null) || fail "no package with umask $u"
-  tar -tvzf "$t/out$u/xless-1.2.3-linux-arm64.tar.gz" | cut -c1-10 | sort -u > "$t/modes$u"
+  tar -tvzf "$t/out$u/xless-1.2.3-linux-arm64.tar.gz" | cut -c1-10 | LC_ALL=C sort -u > "$t/modes$u"
 done
 [[ "$(tr '\n' ' ' < "$t/modes000")" == "-rw-r--r-- -rwxr-xr-x drwxr-xr-x " ]] && cmp -s "$t/modes000" "$t/modes077" || fail "modes: $(cat "$t/modes000" "$t/modes077")"
 
