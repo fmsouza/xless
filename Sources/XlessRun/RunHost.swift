@@ -53,6 +53,9 @@ public protocol RunHost: AnyObject, Sendable {
     /// The PID namespace, where a system has such: a process of another one has another PID here, or is not to be seen. Empty:
     /// unknown (macOS has none).
     var namespace: String { get }
+    /// What tells this container from another one: a hash of the ID that its runtime gave it, which it keeps when the system is
+    /// started again (another machine has no such copy, but a copy of this one). Empty: not in a container, or its ID is not to be seen.
+    var container: String { get }
     /// As the images' names have it: arm64 or amd64.
     var architecture: String { get }
     var isMac: Bool { get }

@@ -134,6 +134,19 @@ public final class PosixRunHost: RunHost {
         return n > 0 ? String(decoding: name[..<n].map { UInt8(bitPattern: $0) }, as: UTF8.self) : ""
     }
 
+    public var container: String {
+        isMac ? "" : Self.container((try? String(contentsOfFile: "/proc/self/mountinfo", encoding: .utf8)) ?? "")
+    }
+
+    /// By what is mounted on /etc/hostname (proc_pid_mountinfo(5): the fourth word is the path in its file system, the fifth where
+    /// it is mounted): docker, podman and containerd keep that file in a directory that has the container's ID, 64 hex digits.
+    static func container(_ mounts: String) -> String {
+        let words = mounts.split(separator: "\n").map { $0.split(separator: " ") }
+        guard let root = words.last(where: { $0.count > 4 && $0[4] == "/etc/hostname" })?[3],
+              let id = root.split(separator: "/").last(where: { $0.utf8.count == 64 && $0.allSatisfy(\.isHexDigit) }) else { return "" }
+        return machine(String(id))
+    }
+
     /// A hash, as machine-id(5) asks for: the ID itself is nobody else's to know.
     static func machine(_ ids: String...) -> String {
         if ids == [""] { return "" }

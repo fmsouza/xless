@@ -313,6 +313,21 @@ import Testing
         #expect(PosixRunHost.machine("") .isEmpty && PosixRunHost.machine("a", "b") != PosixRunHost.machine("ab", ""))
     }
 
+    /// A container's runtime mounts a file of the container's own directory, whose name is the container's ID, on /etc/hostname.
+    @Test func aContainerIsKnownByItsID() {
+        let id = String(repeating: "1a", count: 32), other = String(repeating: "2b", count: 32)
+        func of(_ root: String, on point: String = "/etc/hostname") -> String {
+            PosixRunHost.container("393 356 0:57 / / rw - overlay overlay rw,upperdir=/var/lib/docker/overlay2/\(other)/diff\n402 393 8:2 \(root) \(point) rw,relatime - ext4 /dev/sda2 rw\n")
+        }
+        let docker = of("/var/lib/docker/containers/\(id)/hostname")
+        #expect(docker.utf8.count == 32 && !id.contains(docker))
+        // wherever the runtime keeps them: rootless docker, podman, a disk of their own
+        #expect(of("/containers/\(id)/hostname") == docker && of("/containers/storage/overlay-containers/\(id)/userdata/hostname") == docker)
+        #expect(of("/var/lib/docker/containers/\(other)/hostname") != docker)
+        // none of these names a container
+        #expect(of("/etc/hostname").isEmpty && of("/var/lib/docker/containers/\(id)/hosts", on: "/etc/hosts").isEmpty && PosixRunHost.container("").isEmpty)
+    }
+
     /// The system's mark of a process is of this start of it too, where that can be told; and PIDs are of a namespace.
     @Test func thisStartOfTheSystem() {
         let mark = host.mark(host.processID).split(separator: " ").map(String.init)

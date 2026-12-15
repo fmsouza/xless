@@ -1,8 +1,8 @@
 import Foundation
 
 /// One run per work copy. A run holds a lock on its work copy, ~/.cache/xless/locks/<hash>.lock: its PID, the start time of
-/// that process, the system's own mark of it and the program it runs (so a reused PID is not taken for it), the machine and the
-/// PID namespace it is in, where its secrets are and, while a step runs, the step's PID. A run on a work copy that a live run holds, or may hold, is refused. A SIGKILL leaves no
+/// that process, the system's own mark of it and the program it runs (so a reused PID is not taken for it), the machine, the
+/// PID namespace and the container it is in, where its secrets are and, while a step runs, the step's PID. A run on a work copy that a live run holds, or may hold, is refused. A SIGKILL leaves no
 /// chance to clean up, so the next run on that work copy takes the lock over and stops what the killed run left: the step it
 /// recorded, the secrets it wrote, the copy it kept of a project's configuration, and every container labelled xless.work=<hash> (every run that labels a container so holds
 /// the lock while it runs).
@@ -22,7 +22,7 @@ final class WorkCopyLock {
         let hash = Self.hash(of: key), directory = "\(home)/.cache/xless/locks", me = host.processID
         let lock = "\(directory)/\(hash).lock", new = "\(directory)/\(hash).\(me)"
         path = lock
-        owner = "pid=\(me)\nstarted=\(host.started(me))\nhost=\(host.hostName)\nmark=\(host.mark(me))\nprogram=\(host.programFile(me))\nmachine=\(host.machine)\nnamespace=\(host.namespace)\nwork=\(key)\n"
+        owner = "pid=\(me)\nstarted=\(host.started(me))\nhost=\(host.hostName)\nmark=\(host.mark(me))\nprogram=\(host.programFile(me))\nmachine=\(host.machine)\nnamespace=\(host.namespace)\ncontainer=\(host.container)\nwork=\(key)\n"
         cleanup.change { $0.temporary += [new, "\(new).new", "\(lock).\(me)"] }
         do {
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -55,7 +55,8 @@ final class WorkCopyLock {
         let pid = field("pid"), started = field("started")
         let who = "another run (pid \(pid) on \(field("host")), started \(started))"
         let mark = field("mark")
-        let place = place(name: field("host"), machine: field("machine"), namespace: field("namespace"), mark: mark)
+        let place = place(name: field("host"), machine: field("machine"), namespace: field("namespace"),
+                          container: field("container"), mark: mark)
         var isHere = true
         if case .unsure = place { isHere = false }
         // The step it was at, by the system's mark of it where the lock has the run's too.
@@ -203,11 +204,13 @@ final class WorkCopyLock {
     /// Where the run that wrote a lock is or was: among the processes of this system (live), on this machine before it was started
     /// again (gone), or where this one cannot see it. A name alone does not say which machine it is (a container may be given
     /// any), nor does an ID on Linux (a copy of a virtual machine has it too): a name that changed is the same machine's there
-    /// only since the same start of the system.
-    private func place(name: String, machine: String, namespace: String, mark: String) -> RunState {
+    /// only since the same start of the system. A container has another machine ID after that; the ID its runtime gave it, with
+    /// its name, says that it is the same one, and no process of the start before is left in it.
+    private func place(name: String, machine: String, namespace: String, container: String, mark: String) -> RunState {
         let names = "it is on \(name), and this machine's name is \(host.hostName)"
         let parts = RunText.cut(mark, at: " ", keepingEmpty: true)
         let boot = parts.count == 2 && !host.boot.isEmpty ? parts[0] : "" // the system's start, where both are known
+        if !container.isEmpty, container == host.container, name == host.hostName, !boot.isEmpty, boot != host.boot { return .gone }
         if machine.isEmpty || host.machine.isEmpty {
             guard name == host.hostName else { return .unsure(names) }
         } else {
